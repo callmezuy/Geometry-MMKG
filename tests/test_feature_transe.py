@@ -20,6 +20,9 @@ def test_parameter_counts_match_the_collaborator_runs():
     # FB15k-237-IMG (237 relations, 768-d features): the counts printed in the 19/11/2026 train logs.
     assert sum(p.numel() for p in FeatureTransE(237, use_depth=False).parameters()) == 1_953_024
     assert sum(p.numel() for p in FeatureTransE(237, use_depth=True).parameters()) == 2_542_848
+    # the depth statistics add 9 input columns of the first Linear (9 * 768 weights)
+    assert sum(p.numel() for p in FeatureTransE(237, use_depth=False, depth_stats_dim=9).parameters()) == 1_959_936
+    assert sum(p.numel() for p in FeatureTransE(237, use_depth=True, depth_stats_dim=9).parameters()) == 2_549_760
 
 
 def test_forward_fusion_ignores_geo_and_mask_and_is_unit_norm():
@@ -34,7 +37,7 @@ def test_forward_fusion_ignores_geo_and_mask_and_is_unit_norm():
     assert torch.equal(nd.forward_fusion(t, x, z), nd.forward_fusion(t, x, torch.randn(4, 8)))  # depth unused
 
 
-def test_depth_statistics_only_in_the_depth_variant():
+def test_depth_statistics():
     torch.manual_seed(0)
     m = FeatureTransE(3, feature_dim=8, embed_dim=6, hidden_dim=5, use_depth=True, depth_stats_dim=9).eval()
     assert m.uses_depth_stats and not FeatureTransE(3, feature_dim=8, use_depth=True).uses_depth_stats
@@ -47,14 +50,30 @@ def test_depth_statistics_only_in_the_depth_variant():
             pass
         else:
             raise AssertionError("a model with depth statistics must refuse missing / wrong-size geo")
+    assert FeatureTransE(3, use_depth=False, depth_stats_dim=9).uses_depth_stats     # depth_stats_only
     try:
-        FeatureTransE(3, use_depth=False, depth_stats_dim=9)
+        FeatureTransE(3, depth_stats_dim=-1)
     except ValueError:
         pass
     else:
-        raise AssertionError("no_depth must not take depth statistics")
+        raise AssertionError("a negative depth statistics size must be refused")
     a = train.parse_args(["--data", "x", "--model", "feature_transe", "--variant", "depth"])
     assert a.depth_stats == "auto" and a.input_norm is False and a.depth_dropout == 0.0
+
+
+def test_depth_stats_only_forward():
+    torch.manual_seed(0)
+    m = FeatureTransE(3, feature_dim=8, embed_dim=6, hidden_dim=5, use_depth=False, depth_stats_dim=9).eval()
+    t, x, z, g = torch.randn(4, 8), torch.randn(4, 8), torch.randn(4, 8), torch.randn(4, 9)
+    assert not torch.equal(m.forward_fusion(t, x, z, geo=g), m.forward_fusion(t, x, z, geo=torch.zeros(4, 9)))
+    assert torch.equal(m.forward_fusion(t, x, z, geo=g), m.forward_fusion(t, x, torch.randn(4, 8), geo=g))
+    for bad in (None, torch.randn(4, 5)):
+        try:
+            m.forward_fusion(t, x, z, geo=bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a model with depth statistics must refuse missing / wrong-size geo")
 
 
 def test_cli_variants_and_options():
@@ -64,6 +83,8 @@ def test_cli_variants_and_options():
                                                                                        "none")
     a.depth_stats = None
     assert train.options_tag(a) == "base"
+    a = train.parse_args(["--data", "x", "--model", "feature_transe", "--variant", "depth_stats_only"])
+    assert a.depth_stats == "auto" and a.input_norm is False
     assert train.parse_args(["--data", "x"]).variant == "full"            # GeometryMMKG default unchanged
     for argv in (["--model", "feature_transe", "--variant", "full"], ["--variant", "depth"]):
         try:
@@ -134,6 +155,38 @@ def test_scene_graph_depth_variant_reads_depth_statistics():
             # E1 auxiliary metrics on a scene graph, in every validation
             assert m["best_valid"]["in_image"]["n"] == 12 and m["best_valid"]["relation"]["n"] == 6
             assert all("in_image" in row["valid"] for row in m["history"] if "valid" in row)
+
+
+def test_scene_graph_depth_stats_only_run():
+    with tempfile.TemporaryDirectory() as root:
+        data = os.path.join(root, "Spatial-VRD")
+        os.makedirs(data)
+        _tiny_dataset(data, scene_graph=True)
+        torch.save(torch.randn(12, 9, generator=torch.Generator().manual_seed(1)),
+                   os.path.join(data, "ent_depth_stats.pt"))
+        out = os.path.join(root, "out")
+        train.main(["--data", data, "--model", "feature_transe", "--variant", "depth_stats_only", "--epochs", "1",
+                    "--valid-every", "1", "--batch-size", "8", "--out", out, "--dev"])
+        m = json.load(open(os.path.join(out, "metrics_feature-transe_Spatial-VRD_depth_stats_only_dstat_seed42.json")))
+        assert m["model_kwargs"]["use_depth"] is False and m["model_kwargs"]["depth_stats_dim"] == 9
+        assert m["depth_stats"] is not None
+
+
+def test_depth_stats_only_needs_statistics():
+    with tempfile.TemporaryDirectory() as root:
+        for name, extra, scene in (("Tiny", [], False), ("Spatial-VRD", ["--depth-stats", "none"], True)):
+            data = os.path.join(root, name)
+            os.makedirs(data)
+            _tiny_dataset(data, scene_graph=scene)
+            if scene:
+                torch.save(torch.randn(12, 9), os.path.join(data, "ent_depth_stats.pt"))
+            try:
+                train.main(["--data", data, "--model", "feature_transe", "--variant", "depth_stats_only",
+                            "--epochs", "1", "--out", os.path.join(root, "out"), "--dev"] + extra)
+            except SystemExit as e:
+                assert "depth statistics" in str(e), e
+            else:
+                raise AssertionError("depth_stats_only without statistics must stop")
 
 
 def test_scene_graph_official_run_writes_aux_ranks():
