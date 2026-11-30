@@ -21,6 +21,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tune_summary as ts  # noqa: E402
+from model_runs import predicted_options_tag  # noqa: E402,F401  (re-export; moved to model_runs)
 
 MMKG_CELLS = ("no_depth", "fixed")
 VRD_CELLS = ("no_depth", "depth_stats_only", "depth_map_only", "fixed", "box", "box_grid9", "boxnorm")
@@ -120,15 +121,6 @@ def train_args(resolved, data_dir, seed, out, depth_stats_spec=None):
         e = resolved["expected"]
         a += ["--expect-valid", f"{e['valid_mrr']!r}:{e['best_epoch']}"]
     return a
-
-
-def predicted_options_tag(args_list):
-    """The options tag (file / stem tag) train.py will give a run started with args_list."""
-    import train
-    a = train.parse_args(args_list)
-    dataset = os.path.basename(os.path.normpath(a.data))
-    a.depth_stats = train.resolve_depth_stats(a.depth_stats, a.data, dataset)
-    return train.options_tag(a)
 
 
 def seed_state(metrics):
