@@ -81,6 +81,23 @@ def test_check_fails():
         moved[3] += 1.0
         _fails("missing rows", moved, info, d, ref)
         _fails("shape", table[:, :16], info, d, ref)
+        for key, edit in (("depth_stats_sha256", lambda b: b.update(depth_stats_sha256="0" * 64)),
+                          ("n_with_stats", lambda b: b.update(n_with_stats=b["n_with_stats"] + 1)),
+                          ("sd", lambda b: b["sd"].__setitem__(0, b["sd"][0] * (1 + 1e-3)))):
+            bad = copy.deepcopy(ref)
+            edit(bad)
+            _fails(key, table, info, d, bad)
+        mask = torch.load(os.path.join(d, "ent_img_mask.pt"), weights_only=False)
+        row = int(mask.nonzero()[0])                       # a row with an image, hence with statistics
+        moved = table.clone()
+        moved[row, 8:] += 0.01
+        _fails("z columns", moved, info, d, ref)
+        moved = table.clone()
+        moved[row, 0] += 0.01
+        _fails("rgb columns", moved, info, d, ref)
+        moved = table.clone()
+        moved[row, 0] = float("nan")
+        _fails("finite", moved, info, d, ref)
 
 
 if __name__ == "__main__":
