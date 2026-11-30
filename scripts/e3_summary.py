@@ -13,6 +13,12 @@ files, and the image-masked rank files of scripts/e3_mask_eval.py when present).
   "unclear" otherwise.
 * Claims C2, C3, C4 and E2b from those verdicts (spec 6.2); image groups (both / one / no end with an image) on the
   knowledge graphs (spec 6.3); the image-masked control (spec 6.4).
+* Feature-TransE (--model feature_transe, root results/feature-transe-e3): its own pairs (FT_PAIRS) and the rule
+  fixed before the runs on 28/11/2026 (docs/superpowers/specs/2026-11-28-baseline-dstat-design.md section 6):
+  "+Dstat - Control" = depth_stats_only - no_depth, judged on Spatial-VRD and Spatial-VRD-Trans only (Spatial-VG is
+  reported, not in the conclusion): both "yes" -> C3 extends to Feature-TransE; any "yes (negative)" -> C3 stays
+  GeometryMMKG only; otherwise not refuted (report as is). Vector pair = depth - depth_stats_only: both "yes" -> the
+  depth vector helps Feature-TransE; otherwise not refuted. No C2 / C4 / E2b lines for this model.
   python scripts/e3_summary.py --root results/geometry-e3 --data-root data [--datasets ...] [--out e3]
 """
 import argparse
@@ -49,6 +55,17 @@ PAIRS = {
            ("fixed", "no_depth", "depth (with the depth vector)"),
            ("fixed", "depth_stats_only", "depth vector, with depth statistics")],
 }
+FT_MMSG_PAIRS = [("depth_stats_only", "no_depth", "+Dstat - Control (section 3.2 rule 4)"),
+                 ("depth", "depth_stats_only", "depth vector, with depth statistics"),
+                 ("depth", "no_depth", "+D+Dstat - Control")]
+FT_PAIRS = {"mmkg": [("depth", "no_depth", "+D")], "vrd": FT_MMSG_PAIRS, "vg": FT_MMSG_PAIRS}
+FT_STATS_PAIR = ("depth_stats_only", "no_depth")
+FT_VECTOR_PAIR = ("depth", "depth_stats_only")
+GROUP_PAIR = {"geometry": ("fixed", "no_depth"), "feature_transe": ("depth", "no_depth")}
+
+
+def pairs(model="geometry"):
+    return FT_PAIRS if model == "feature_transe" else PAIRS
 
 
 def verdict(deltas, cis, thr=THRESHOLD):
@@ -173,6 +190,32 @@ def read_e2b(means):
     return b, f"E2b {b}: {text}; {detail}"
 
 
+def read_baseline_c3(v):
+    """{VRD dataset: {(a, b): verdict}} -> [(status, text) of the +Dstat pair, (status, text) of the vector pair]
+    (spec 2026-11-28 section 6)."""
+    out = []
+    for pair, name in ((FT_STATS_PAIR, "stats"), (FT_VECTOR_PAIR, "vector")):
+        label = f"`{pair[0]}` - `{pair[1]}`"
+        miss = [d for d in VRD_SETS if pair not in v.get(d, {})]
+        if miss:
+            out.append(("incomplete", f"Feature-TransE {label} needs {', '.join(miss)}"))
+            continue
+        got = {d: v[d][pair] for d in VRD_SETS}
+        detail = ", ".join(f"{d} {got[d]}" for d in VRD_SETS)
+        if name == "stats":
+            if all(x == "yes" for x in got.values()):
+                out.append(("C3 extends", f"C3 extends to Feature-TransE: {label} yes on both sets ({detail})"))
+            elif any(x == "yes (negative)" for x in got.values()):
+                out.append(("GeometryMMKG only", f"C3 stays GeometryMMKG only: {label} is negative ({detail})"))
+            else:
+                out.append(("not refuted", f"C3 not refuted for Feature-TransE, report as is: {label} {detail}"))
+        elif all(x == "yes" for x in got.values()):
+            out.append(("vector helps", f"the depth vector helps Feature-TransE: {label} yes on both sets ({detail})"))
+        else:
+            out.append(("not refuted", f"depth vector not refuted for Feature-TransE, report as is: {label} {detail}"))
+    return out
+
+
 def lower_bound_note(a, b, lower_bound_cells):
     la, lb = a in lower_bound_cells, b in lower_bound_cells
     if la and lb:
@@ -202,7 +245,7 @@ def _rr(path):
     return keys[order], ((1 / rh + 1 / rt) / 2)[order]
 
 
-def load_cell(root, cell):
+def load_cell(root, cell, model="geometry"):
     """{record, seeds: {seed: {metrics, keys, rr[, rr_mask]}}, skipped: [seeds without test]} or None."""
     d = os.path.join(root, cell)
     if not os.path.isdir(d):
@@ -210,6 +253,8 @@ def load_cell(root, cell):
     import e3_cells
     rec_path = os.path.join(d, e3_cells.RECORD)
     rec = e3_cells.read_json(rec_path) if os.path.exists(rec_path) else None
+    if rec is not None and rec.get("model", "geometry") != model:
+        raise ValueError(f"{cell}: the record is of model {rec.get('model', 'geometry')}, not {model}")
     out = {"record": rec, "seeds": {}, "skipped": [], "gate": {}}
     seen = {}
     for fn in sorted(os.listdir(d)):
@@ -218,7 +263,8 @@ def load_cell(root, cell):
         stem = fn[len("metrics_"):-len(".json")]
         m = e3_cells.read_json(os.path.join(d, fn))
         seed = m.get("seed")
-        if rec is not None and stem != e3_cells.stem(rec["dataset"], rec["variant"], rec["options_tag"], seed):
+        if rec is not None and stem != e3_cells.stem(rec["dataset"], rec["variant"], rec["options_tag"], seed,
+                                                          model):
             raise ValueError(f"{cell}: {fn} does not belong to the cell's record (dataset / variant / options tag "
                              f"{rec['dataset']} / {rec['variant']} / {rec['options_tag']})")
         if seed in seen:
@@ -272,16 +318,18 @@ PAIR_HEAD = ["| Pair | Reading | Mean Δ MRR | Δ per seed [95% CI] | t-test ove
              "|---|---|---|---|---|---|---|"]
 
 
-def summarize(e3_root, data_root, datasets, cells=None, seeds=None, kinds=None, n_boot=N_BOOT):
-    """(markdown, data) for the datasets given; cells / seeds / kinds default to e3_cells.CELLS / SEEDS / KINDS."""
+def summarize(e3_root, data_root, datasets, cells=None, seeds=None, kinds=None, n_boot=N_BOOT,
+              model="geometry"):
+    """(markdown, data) for the datasets given; cells / seeds / kinds default to e3_cells.cells(model) / SEEDS /
+    KINDS."""
     import e3_cells
-    cells = cells or e3_cells.CELLS
+    cells = cells or e3_cells.cells(model)
     seeds = seeds or e3_cells.SEEDS
     kinds = kinds or KINDS
     md, data = [], {}
     for ds in datasets:
         kind = kinds[ds]
-        loaded = {c: load_cell(os.path.join(e3_root, ds), c) for c in cells[ds]}
+        loaded = {c: load_cell(os.path.join(e3_root, ds), c, model) for c in cells[ds]}
         stopped = {c: v for c, v in loaded.items() if v is not None and not v["seeds"] and v["gate"]}
         loaded = {c: v for c, v in loaded.items() if v is not None and v["seeds"]}
         ref = None
@@ -335,7 +383,7 @@ def summarize(e3_root, data_root, datasets, cells=None, seeds=None, kinds=None, 
                 cols += [_ms(row["/".join(p)], f) for _, p, f in AUX_COLUMNS]
             md.append(f"| `{c}` | {len(ms)} / {len(planned)} | " + " | ".join(cols) + f" | {'; '.join(note)} |")
         md += ["", *PAIR_HEAD]
-        for a, b, label in PAIRS[kind]:
+        for a, b, label in pairs(model)[kind]:
             if a not in complete or b not in complete:
                 if a in cells[ds] and b in cells[ds]:
                     md.append(f"| `{a}` − `{b}` | {label} | incomplete (needs seeds {list(planned)} of both) | | | | |")
@@ -344,7 +392,8 @@ def summarize(e3_root, data_root, datasets, cells=None, seeds=None, kinds=None, 
                             {s: loaded[b]["seeds"][s]["rr"] for s in planned}, n_boot)
             d["pairs"][f"{a} - {b}"] = st
             md.append(_pair_row(label, a, b, st, lower_bound_note(a, b, lower)))
-        if kind == "mmkg" and {"fixed", "no_depth"} <= complete:
+        ga, gb = GROUP_PAIR[model]
+        if kind == "mmkg" and {ga, gb} <= complete:
             import torch
             mask = torch.load(os.path.join(data_root, ds, "ent_img_mask.pt"), weights_only=True).numpy()
             g = image_groups(ref[2], mask)
@@ -354,37 +403,41 @@ def summarize(e3_root, data_root, datasets, cells=None, seeds=None, kinds=None, 
                 sel = g == k
                 if not sel.any():
                     continue
-                st = pair_stats({s: loaded["fixed"]["seeds"][s]["rr"][sel] for s in planned},
-                                {s: loaded["no_depth"]["seeds"][s]["rr"][sel] for s in planned}, n_boot)
+                st = pair_stats({s: loaded[ga]["seeds"][s]["rr"][sel] for s in planned},
+                                {s: loaded[gb]["seeds"][s]["rr"][sel] for s in planned}, n_boot)
                 if sel.sum() < MIN_GROUP:
                     st["verdict"] = "—"
                 mrr = {c: float(np.mean([loaded[c]["seeds"][s]["rr"][sel].mean() for s in planned]))
-                       for c in ("fixed", "no_depth")}
+                       for c in (ga, gb)}
                 d["groups"][name] = {"n": int(sel.sum()), "mrr": mrr, "pair": st}
-                md.append(_pair_row(f"group '{name}' ({int(sel.sum())} triples; MRR `fixed` {mrr['fixed']:.4f}, "
-                                    f"`no_depth` {mrr['no_depth']:.4f})", "fixed", "no_depth", st))
-            if all("rr_mask" in loaded[c]["seeds"][s] for c in ("fixed", "no_depth") for s in planned):
-                st = pair_stats({s: loaded["fixed"]["seeds"][s]["rr_mask"] for s in planned},
-                                {s: loaded["no_depth"]["seeds"][s]["rr_mask"] for s in planned}, n_boot)
+                md.append(_pair_row(f"group '{name}' ({int(sel.sum())} triples; MRR `{ga}` {mrr[ga]:.4f}, "
+                                    f"`{gb}` {mrr[gb]:.4f})", ga, gb, st))
+            if all("rr_mask" in loaded[c]["seeds"][s] for c in (ga, gb) for s in planned):
+                st = pair_stats({s: loaded[ga]["seeds"][s]["rr_mask"] for s in planned},
+                                {s: loaded[gb]["seeds"][s]["rr_mask"] for s in planned}, n_boot)
                 d["masked"] = st
                 clean = "clean control" if st["verdict"] != "yes" and st["verdict"] != "yes (negative)" else (
                     "NOT clean: read the full-test Δdepth against this")
                 md += ["", "### Every image masked at test (spec 6.4)", "", *PAIR_HEAD,
-                       _pair_row(f"masked: {clean}", "fixed", "no_depth", st)]
+                       _pair_row(f"masked: {clean}", ga, gb, st)]
         md.append("")
         data[ds] = d
-    md += _claims(data, datasets, kinds)
+    md += _claims(data, datasets, kinds, model)
     return "\n".join(md) + "\n", data
 
 
-def _claims(data, datasets, kinds):
+def _claims(data, datasets, kinds, model="geometry"):
     verdict_of = lambda ds, a, b: (data.get(ds, {}).get("pairs", {}).get(f"{a} - {b}") or {}).get("verdict")  # noqa
     have = lambda ds, a, b: verdict_of(ds, a, b) is not None  # noqa: E731
     lines = []
-    if any(kinds.get(d) == "mmkg" for d in datasets):
+    if model == "feature_transe":
+        if any(kinds.get(d) == "vrd" for d in datasets):
+            pr = (FT_STATS_PAIR, FT_VECTOR_PAIR)
+            lines += read_baseline_c3({d: {p: verdict_of(d, *p) for p in pr if have(d, *p)} for d in VRD_SETS})
+    elif any(kinds.get(d) == "mmkg" for d in datasets):
         lines.append(read_c2({d: verdict_of(d, "fixed", "no_depth") for d in MMKG_SETS
                               if have(d, "fixed", "no_depth")}))
-    if any(kinds.get(d) == "vrd" for d in datasets):
+    if model == "geometry" and any(kinds.get(d) == "vrd" for d in datasets):
         lines.append(read_c3({d: {p: verdict_of(d, *p) for p in DEPTH_STATS_PAIRS + VECTOR_PAIRS}
                               for d in VRD_SETS if all(have(d, *p) for p in DEPTH_STATS_PAIRS + VECTOR_PAIRS)}))
         lines.append(read_c4({d: verdict_of(d, "box_grid9", "box") for d in VRD_SETS
@@ -404,14 +457,16 @@ def _claims(data, datasets, kinds):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--root", required=True, help="local copy of geometry-e3/ (<root>/<dataset>/<cell>/)")
+    p.add_argument("--model", choices=("geometry", "feature_transe"), default="geometry")
+    p.add_argument("--root", required=True, help="local copy of geometry-e3/ or feature-transe-e3/ "
+                                                 "(<root>/<dataset>/<cell>/)")
     p.add_argument("--data-root", required=True, help="folder with <dataset>/ent_img_mask.pt")
     p.add_argument("--datasets", nargs="+", default=None, help="default: every dataset folder under --root")
     p.add_argument("--n-boot", type=int, default=N_BOOT)
     p.add_argument("--out", default=None, help="output prefix (.md and .json)")
     a = p.parse_args(argv)
     datasets = a.datasets or [d for d in KINDS if os.path.isdir(os.path.join(a.root, d))]
-    md, data = summarize(a.root, a.data_root, datasets, n_boot=a.n_boot)
+    md, data = summarize(a.root, a.data_root, datasets, n_boot=a.n_boot, model=a.model)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     print(md)

@@ -61,6 +61,41 @@ def test_pairs():
                                                        ("fixed", "depth_stats_only")]
 
 
+def test_pairs_feature_transe():
+    ft = es.pairs("feature_transe")
+    assert es.pairs("geometry") is es.PAIRS
+    assert ft["mmkg"] == [("depth", "no_depth", "+D")]
+    want = [("depth_stats_only", "no_depth"), ("depth", "depth_stats_only"), ("depth", "no_depth")]
+    for kind in ("vrd", "vg"):
+        assert [(a, b) for a, b, _ in ft[kind]] == want
+    assert es.GROUP_PAIR == {"geometry": ("fixed", "no_depth"), "feature_transe": ("depth", "no_depth")}
+
+
+def test_read_baseline_c3():
+    vrd = ("Spatial-VRD", "Spatial-VRD-Trans")
+    S, V = ("depth_stats_only", "no_depth"), ("depth", "depth_stats_only")
+
+    def both(p, a, b):
+        return {vrd[0]: {p: a}, vrd[1]: {p: b}}
+
+    def stats(a, b):
+        return es.read_baseline_c3(both(S, a, b))[0][0]
+
+    def vec(a, b):
+        return es.read_baseline_c3(both(V, a, b))[1][0]
+
+    assert stats("yes", "yes") == "C3 extends"
+    assert stats("yes", "yes (negative)") == "GeometryMMKG only"
+    assert stats("equal", "unclear") == "not refuted"
+    assert stats("yes", "equal") == "not refuted"
+    assert vec("yes", "yes") == "vector helps"
+    assert vec("yes", "equal") == "not refuted"
+    out = es.read_baseline_c3({vrd[0]: {S: "yes", V: "yes"}})
+    assert [s for s, _ in out] == ["incomplete", "incomplete"]
+    text = es.read_baseline_c3({d: {S: "yes", V: "equal"} for d in vrd})[0][1]
+    assert all(d in text for d in vrd)
+
+
 def test_claim_readers():
     mmkg = ("FB15k-237-IMG", "FB15K-237-ind", "MKG-Y")
     assert es.read_c2({d: "equal" for d in mmkg})[0] == "holds"
@@ -107,11 +142,14 @@ def _keys():
     return np.stack([i % N_ENT, i // N_ENT, (i * 7 + 3) % N_ENT], axis=1)      # (h, r, t), unique
 
 
-def _write_cell(root, cell, seeds, better=0, drop=None, maskall=False, expect=None):
+def _write_cell(root, cell, seeds, better=0, drop=None, maskall=False, expect=None, model="geometry"):
     import json
     d = os.path.join(root, TINY, cell)
     os.makedirs(d, exist_ok=True)
+    prefix = "geometry" if model == "geometry" else "feature-transe"
     rec = {"dataset": TINY, "cell": cell, "variant": cell, "options_tag": "tag", "lower_bound": cell == "fixed"}
+    if model != "geometry":
+        rec["model"] = model
     json.dump(rec, open(os.path.join(d, "e3_cell.json"), "w"))
     for s in seeds:
         rng = np.random.default_rng(s)
@@ -120,7 +158,7 @@ def _write_cell(root, cell, seeds, better=0, drop=None, maskall=False, expect=No
         rt = np.maximum(1, rng.integers(1, 50, N_TRIPLES) - better)
         if drop is not None and s == drop:
             keys, rh, rt = keys[1:], rh[1:], rt[1:]
-        stem = f"geometry_{TINY}_{cell}_tag_seed{s}"
+        stem = f"{prefix}_{TINY}_{cell}_tag_seed{s}"
         m = {"seed": s, "variant": cell, "best_epoch": 190 if s == 44 else 50, "epoch_budget": {"epochs": 200},
              "test": {"mrr": 0.3 + 0.01 * better, "mr": 20.0, "hits@1": 0.2, "hits@3": 0.3, "hits@10": 0.5}}
         if expect is not None and s == 42:
@@ -216,6 +254,35 @@ def test_chunked_bootstrap_matches_compute_metrics():
     want = paired_bootstrap(a, b, 300, 0)
     got = es.bootstrap(a - b, 300, 0, chunk=70)
     assert np.allclose(want, got), (want, got)
+
+
+def test_summarize_feature_transe_tiny():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        data_root, _ = _data_root(root)
+        e3root = os.path.join(root, "e3")
+        _write_cell(e3root, "no_depth", (42, 43, 44), model="feature_transe")
+        _write_cell(e3root, "depth", (42, 43, 44), better=3, model="feature_transe")
+        md, data = es.summarize(e3root, data_root, [TINY], cells={TINY: ("no_depth", "depth")},
+                                seeds={TINY: (42, 43, 44)}, kinds={TINY: "mmkg"}, n_boot=200,
+                                model="feature_transe")
+        d = data[TINY]
+        assert "depth - no_depth" in d["pairs"] and d["groups"] and d["masked"] is None
+        assert set(d["groups"]["both"]["mrr"]) == {"depth", "no_depth"}
+        assert "C2" not in md
+
+
+def test_load_cell_refuses_other_model():
+    import tempfile
+    with tempfile.TemporaryDirectory() as root:
+        e3root = os.path.join(root, "e3")
+        _write_cell(e3root, "depth", (42,), model="feature_transe")
+        try:
+            es.load_cell(os.path.join(e3root, TINY), "depth")
+            raise AssertionError("a Feature-TransE cell must be refused as GeometryMMKG")
+        except ValueError as e:
+            assert "model" in str(e)
+        assert es.load_cell(os.path.join(e3root, TINY), "depth", model="feature_transe")["seeds"]
 
 
 def test_load_cell_refuses_duplicates_and_other_stems():
