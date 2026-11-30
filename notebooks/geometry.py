@@ -561,8 +561,14 @@ def _(mo):
               "`feature-transe-e3/`, không đụng tới các thư mục `geometry-*`."),
         model_ui,
     ])
+    return (model_ui,)
+
+
+@app.cell
+def _(model_ui):
+    # read in its own cell so a change of the radio re-runs every cell that uses MODEL
     MODEL = model_ui.value
-    return MODEL, model_ui
+    return (MODEL,)
 
 
 @app.cell
