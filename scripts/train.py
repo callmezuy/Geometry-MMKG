@@ -68,7 +68,7 @@ from core.data_engineering.fast_dataset import (  # noqa: E402
     read_count)
 from core.models.end_to_end import VARIANT_DEPTH_STATS, VARIANTS, GeometryMMKGModel, effective_options  # noqa: E402
 from core.models.evaluation import (  # noqa: E402
-    evaluate_link_prediction, format_aux_metrics, format_metrics, save_aux_ranks, save_ranks)
+    evaluate_link_prediction, format_aux_metrics, format_metrics, save_aux_ranks, save_ranks, save_tie_counts)
 from core.models.feature_transe import FeatureTransE  # noqa: E402
 from core.models.kg_reasoning import TripleIndex, in_batch_loss  # noqa: E402
 from core.reproducibility import set_seed  # noqa: E402
@@ -549,6 +549,7 @@ def main(argv=None):
         if format_aux_metrics(test_m):
             print(f"  {format_aux_metrics(test_m)}", flush=True)
         save_ranks(test_m["ranks"], os.path.join(out_dir, f"ranks_{stem}_test.csv"))
+        save_tie_counts(test_m["ranks"], os.path.join(out_dir, f"ranks_{stem}_test_ties.csv"))
         if entity_image is not None:
             save_aux_ranks(test_m["ranks"], os.path.join(out_dir, f"ranks_{stem}_test_aux.csv"))
         metrics["test"] = strip_ranks(test_m)

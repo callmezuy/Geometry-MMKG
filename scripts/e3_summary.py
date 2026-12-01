@@ -258,7 +258,7 @@ def load_cell(root, cell, model="geometry"):
     out = {"record": rec, "seeds": {}, "skipped": [], "gate": {}}
     seen = {}
     for fn in sorted(os.listdir(d)):
-        if not (fn.startswith("metrics_") and fn.endswith(".json")) or fn.endswith("_maskall.json"):
+        if not (fn.startswith("metrics_") and fn.endswith(".json")) or fn.endswith(("_maskall.json", "_tiehalf.json")):
             continue
         stem = fn[len("metrics_"):-len(".json")]
         m = e3_cells.read_json(os.path.join(d, fn))

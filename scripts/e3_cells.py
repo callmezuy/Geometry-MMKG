@@ -31,11 +31,17 @@ from model_runs import predicted_options_tag  # noqa: E402,F401  (re-export; mov
 
 MMKG_CELLS = ("no_depth", "fixed")
 VRD_CELLS = ("no_depth", "depth_stats_only", "depth_map_only", "fixed", "box", "box_grid9", "boxnorm")
+# E7 modality ablation (docs/superpowers/specs/2026-11-29-e7-modality-ablation-design.md 5.1): one modality removed
+# from the main model, plus a text-only floor; FB15k-237-IMG and Spatial-VRD only, tuned like P2.10 (geometry-tune)
+E7_CELLS = {
+    "FB15k-237-IMG": ("fixed_no_rgb", "fixed_no_text", "text_only"),
+    "Spatial-VRD": ("depth_stats_no_rgb", "depth_stats_no_text", "text_only"),
+}
 CELLS = {
-    "FB15k-237-IMG": MMKG_CELLS,
+    "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"],
     "FB15K-237-ind": MMKG_CELLS,
     "MKG-Y": MMKG_CELLS,
-    "Spatial-VRD": VRD_CELLS,
+    "Spatial-VRD": VRD_CELLS + E7_CELLS["Spatial-VRD"],
     "Spatial-VRD-Trans": VRD_CELLS,
     "Spatial-VG": ("no_depth", "fixed", "depth_stats_only"),
 }

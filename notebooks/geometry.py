@@ -82,7 +82,8 @@ def _(mo):
         "Spatial-VG": ("callmezuy/spatial-vg", "inductive", 1),
     }
     VARIANT_NAMES = ["full", "no_depth", "concat", "mean", "fixed", "constant", "constant_fixed", "depth_map_only",
-                     "depth_stats_only"]
+                     "depth_stats_only", "text_only", "depth_stats_no_rgb", "depth_stats_no_text", "fixed_no_rgb",
+                     "fixed_no_text"]
     dataset_ui = mo.ui.dropdown(options=list(DATASETS), value="Spatial-VRD", label="Dataset")
     dataset_ui
     return DATASETS, DATA_REVISION, RESULTS_REPO, RESUME_REPO, VARIANT_NAMES, dataset_ui
@@ -592,8 +593,13 @@ def _(DATASET, HAS_DEPTH_STATS, MODEL, REPO_ROOT, VARIANT_NAMES, mo, os, sys):
     _main = [_fusion, "no_depth"] + ([] if DATASET == "Spatial-VG" else ["constant_fixed"])
     _main += _split if DATASET == "Spatial-VRD-Trans" else []
     _main += ["depth_stats_only"] if DATASET == "Spatial-VG" else []
-    _all = [_v for _v in VARIANT_NAMES if _v not in _split or DATASET == "Spatial-VRD"]
-    _options = [_v for _v in VARIANT_NAMES if _v not in _split or HAS_DEPTH_STATS]
+    # E7 (thiết kế 29/11/2026): biến thể bỏ một modality, chỉ ở FB15k-237-IMG và Spatial-VRD (e3_cells.E7_CELLS)
+    _e7 = list(_e3c.E7_CELLS.get(DATASET, ()))
+    _e7_names = {_v for _c in _e3c.E7_CELLS.values() for _v in _c}
+    _all = [_v for _v in VARIANT_NAMES if (_v not in _split or DATASET == "Spatial-VRD")
+            and (_v not in _e7_names or _v in _e7)]
+    _options = [_v for _v in VARIANT_NAMES if (_v not in _split or HAS_DEPTH_STATS)
+                and (_v not in _e7_names or _v in _e7)]
     _value = _all if _ablation else _main
     if MODEL == "feature_transe":
         # Feature-TransE tunes exactly the variants of its E3 cells

@@ -108,6 +108,18 @@ Mô hình chính theo quyết định 26/11: `depth_stats_only` trên scene grap
 - Nhóm biểu diễn giống hệt tính một lần mỗi lần đánh giá, trên bảng thực thể đã gộp. Yêu cầu: chính xác (không dùng hash
   không kiểm), chạy được cả trên Spatial-VG (1,44M × 768) trong bộ nhớ hiện có; cách làm do người viết code chọn.
 - Metrics ghi thêm `tie_rule = "half"` và tỉ lệ truy vấn có ít nhất một ứng viên bằng.
+- **Ghi chú khi code (01/12/2026, thuộc mục 10 "người viết code tự quyết"):**
+  - "Biểu diễn giống hệt" được tính qua **đầu vào giống hệt** mà mô hình dùng (`GeometryMMKGModel.tie_inputs`: text,
+    RGB, depth nếu dùng, mặt nạ nếu có, `depth_stats` nếu có; bỏ modality đã bỏ). Lý do: phép nhân ma trận xử lý các dòng
+    theo khối khác nhau, nên hai đầu vào giống hệt có thể ra biểu diễn lệch ở bit cuối; nhóm theo bit của biểu diễn sẽ bỏ
+    sót đúng các ca cần bắt. Đầu vào giống hệt thì biểu diễn bằng nhau về mặt toán học, nên cách này vẫn chính xác, không
+    cần dung sai. Mô hình không khai báo `tie_inputs` (Feature-TransE, mô hình giả trong test) vẫn nhóm theo bit của biểu
+    diễn.
+  - Nhóm tính bằng băm số nguyên chính xác (int64, không phụ thuộc thứ tự cộng) rồi so từng dòng với dòng đại diện; va
+    chạm băm được tách bằng `torch.unique` trên nhóm đó.
+  - `train.py` và `e7_tie_recheck.py` ghi thêm `ranks_<stem>_test_ties.csv` (số ứng viên bằng điểm mỗi truy vấn, chỉ khi
+    có), để tính lại hạng theo quy tắc cũ = hạng − số bằng / 2 cho mục 6.3.
+  - `e3_summary.load_cell` bỏ qua `metrics_*_tiehalf.json` (như `_maskall.json`); số E3 không đổi.
 
 ### 5.4 Kiểm lại E3 theo quy tắc mới
 

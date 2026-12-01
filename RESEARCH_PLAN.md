@@ -1409,7 +1409,15 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         phân tích trên laptop.
       - Đổi quy tắc bằng điểm của GeometryMMKG sang nửa hạng (mục 4 điểm 4), vì text của Spatial-VRD chỉ có 36.666 vector
         khác nhau trên 93.809 thực thể; kiểm lại 12 checkpoint E3 theo quy tắc mới.
-      - Chưa code.
+      - **Code (01/12/2026, chưa commit):** quy tắc nửa hạng trong `core/models/evaluation.py` (nhóm theo đầu vào mô hình
+        dùng, `tie_inputs`; ghi chú trong thiết kế mục 5.3), 5 biến thể (`drop_modalities`), ô E7 trong `e3_cells.E7_CELLS`
+        và ô Tune của notebook, `scripts/e7_tie_recheck.py`, `scripts/e7_summary.py`, test.
+      - **Kiểm lại E3 theo quy tắc mới (mục 5.4, 01/12/2026, laptop):** 12 / 12 checkpoint đạt (|Δ MRR| ≤ 2,7e-7, ngưỡng
+        0,0005). FB15k-237-IMG: không thực thể nào dùng chung đầu vào; Spatial-VRD: 4 thực thể dùng chung đầu vào (box
+        trùng), 0 truy vấn bằng điểm. Số E3 trong kế hoạch giữ nguyên. File `ranks_*_test_tiehalf.csv` cần đưa lên
+        `geometry-e3/` (chờ người dùng đồng ý upload) trước khi chạy `e7_summary.py`.
+      - **Chạy trên Molab (người dùng bấm):** ô Tune với FB15k-237-IMG và Spatial-VRD (mặc định đã chọn 3 biến thể E7 của
+        bộ; biến thể cũ đã có kết quả thì bỏ qua), lưới gốc rồi Mở rộng biên; sau đó ô E3 (các ô E7 nằm trong danh sách ô).
     - **E8. Cơ chế mô hình ID fail** (thêm 29/11/2026, theo góp ý 5; chỉ đánh giá lại, không train):
       - MKG-Y chia test theo cả hai thực thể đã thấy (2.275 bộ ba) / có thực thể mới (388), trên MoMoK v0 control seed 42 và
         GeometryMMKG E3. Dùng MKG-Y vì FB15k-237-IMG chỉ có 28 bộ ba test có thực thể mới, còn FB15K-237-ind không có bộ

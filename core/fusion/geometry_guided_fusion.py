@@ -38,6 +38,12 @@ Inputs are frozen per-entity features: text t, RGB x, depth z (all [B, d]) and a
    The term also works without the depth map (use_depth=False; variant depth_stats_only), and depth_dropout then
    drops the term alone.
 
+(E7, drop_modalities) "text" / "rgb": the table is replaced by zeros for every entity at the start of forward, so the
+modality carries no information while the architecture and the parameter count stay those of the source variant
+(docs/superpowers/specs/2026-11-29-e7-modality-ablation-design.md 5.1). When RGB is dropped and there is no depth map,
+the vision part has no feature at all, so the image mask is not applied to it (every entity gets the same constant
+vision vector; a text-only model must not know which entity has an image); the depth-statistics term keeps its mask.
+
 With rel_gate the entity representation depends on the relation of the query (like TransR's relation-specific
 projections), so training and evaluation fuse the candidates once per relation.
 """
@@ -48,6 +54,7 @@ import torch.nn as nn
 
 FUSION_MODES = ("gate", "concat", "mean", "fixed")
 MISSING_MODES = ("learned_mask", "constant")
+DROPPABLE = ("text", "rgb")
 
 
 class VisionFusion(nn.Module):
@@ -164,10 +171,16 @@ class TextVisionGate(nn.Module):
 class GeometryGuidedFusion(nn.Module):
     def __init__(self, dim=768, use_depth=True, fusion_mode="gate", missing_mode="learned_mask", dropout=0.1,
                  num_relations=None, rel_gate=False, input_norm=False, depth_dropout=0.0, text_proj=False,
-                 depth_stats_dim=0):
+                 depth_stats_dim=0, drop_modalities=()):
         super().__init__()
         if missing_mode not in MISSING_MODES:
             raise ValueError(f"missing_mode must be one of {MISSING_MODES}, got {missing_mode!r}")
+        bad = set(drop_modalities) - set(DROPPABLE)
+        if bad:
+            raise ValueError(f"drop_modalities must be among {DROPPABLE}, got {sorted(bad)}")
+        self.drop_modalities = tuple(drop_modalities)
+        # no image feature left in the vision part: RGB dropped and no depth map
+        self.vision_featureless = "rgb" in self.drop_modalities and not use_depth
         self.missing_mode = missing_mode
         self.vision_fusion = VisionFusion(dim, use_depth, fusion_mode, num_relations, rel_gate, input_norm,
                                           depth_dropout)
@@ -187,11 +200,15 @@ class GeometryGuidedFusion(nn.Module):
     def forward(self, text, rgb, depth, mask=None, rel=None, geo=None):
         """text, rgb, depth: [B, d]; mask: bool [B] (True = has an image); rel: long [B] (rel_gate only);
         geo: [B, k] standardised depth statistics (depth_stats only)."""
+        if "text" in self.drop_modalities:
+            text = torch.zeros_like(text)
+        if "rgb" in self.drop_modalities:
+            rgb = torch.zeros_like(rgb)
         # same draw as VisionFusion.drop_mask (one torch.rand per batch), so runs with the depth map are unchanged
         drop = (torch.rand(len(rgb), device=rgb.device) < self.depth_dropout
                 if self.training and self.depth_dropout > 0 else None)
         v = self.vision_fusion(rgb, depth, rel, drop)
-        if self.missing_mode == "learned_mask":
+        if self.missing_mode == "learned_mask" and not self.vision_featureless:
             if mask is None:
                 raise ValueError("missing_mode='learned_mask' needs the image mask (ent_img_mask.pt)")
             v = torch.where(mask.to(v.device).unsqueeze(-1), v, self.missing_vision.expand_as(v))
