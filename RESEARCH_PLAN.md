@@ -1087,7 +1087,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
 
     | # | Khẳng định | Bằng chứng | Trạng thái (28/11) |
     |---|---|---|---|
-    | C1 | Mô hình MMKG có embedding theo ID thất bại trên MMSG inductive vì là mô hình transductive, không phải vì thiếu depth; mô hình dựa trên đặc trưng chạy được ở cả 4 ô | Baseline và mô hình đề xuất trên cả 4 ô; cặp VRD / VRD-Trans; cơ chế và ví dụ trực quan (E8) | Một phần (NativE: VRD MRR 0,0051, MR 20.449, H@1 = 0). Cơ chế (đối chiếu code NativE 29/11): thực thể = trộn attention của embedding ID (500 chiều, khởi tạo ngẫu nhiên), ảnh và text; mẫu âm lấy trên toàn bộ thực thể; thực thể không có triplet train thì ID không bao giờ được kéo về đúng chỗ, và lúc train mô hình đi đường tắt qua ID. Giả thuyết (chưa kiểm): mô hình nhận ra "nhóm thực thể mới" nhưng xếp ngẫu nhiên trong nhóm (MR nằm giữa mức ngẫu nhiên toàn bộ khoảng 47k và trong nhóm mới khoảng 17k). Lưu ý: CMR không dùng ID mà trên VRD cũng chỉ 0,153, nên không viết "inductive là đủ để giải thích"; viết "mô hình ID chắc chắn fail, mô hình dựa trên đặc trưng có thể chạy được" |
+    | C1 | Mô hình MMKG có embedding theo ID thất bại trên MMSG inductive vì là mô hình transductive, không phải vì thiếu depth; mô hình dựa trên đặc trưng chạy được ở cả 4 ô | Baseline và mô hình đề xuất trên cả 4 ô; cặp VRD / VRD-Trans; cơ chế và ví dụ trực quan (E8) | Một phần (NativE: VRD MRR 0,0051, MR 20.449, H@1 = 0). Cơ chế (đối chiếu code NativE 29/11): thực thể = trộn attention của embedding ID (500 chiều, khởi tạo ngẫu nhiên), ảnh và text; mẫu âm lấy trên toàn bộ thực thể; thực thể không có triplet train thì ID không bao giờ được kéo về đúng chỗ, và lúc train mô hình đi đường tắt qua ID. **E8 (01/12/2026):** ví dụ trực quan trên MKG-Y "có" (MoMoK ngang GeometryMMKG khi mọi thực thể đã thấy, rơi xuống mức ngẫu nhiên khi có thực thể mới; D = +0,199); NativE đặt 98 % attention vào ID, thay ID của thực thể mới tăng MRR gấp 7 (chẩn đoán). Giả thuyết "xếp ngẫu nhiên trong nhóm mới" bị bác bỏ (đáp án vẫn đứng trên khoảng 79 % ứng viên mới; tín hiệu còn nhưng quá yếu). Lưu ý: CMR không dùng ID mà trên VRD cũng chỉ 0,153, nên không viết "inductive là đủ để giải thích"; viết "mô hình ID chắc chắn fail, mô hình dựa trên đặc trưng có thể chạy được" |
     | C2 | Depth không giúp MMKG | Δdepth trên 3 bộ MMKG trong mức nhiễu, trên ít nhất 2 họ mô hình | **E3 (test): đúng với GeometryMMKG theo luật đặt trước**: `fixed` − `no_depth` "bằng" trên cả 3 bộ (+0,0011 / +0,0003 / −0,0028; MKG-Y 1 seed); thêm 3 seed Feature-TransE trên FB15k. Họ thứ hai: chờ E5. Hai điều bài phải ghi: (1) đối chứng che ảnh **không sạch** trên FB15k-237-IMG và FB15K-237-ind (Δ_mask +0,0215 / +0,0109; sạch trên MKG-Y), tức hai biến thể đã khác nhau ở phần không thuộc ảnh, nên Δdepth ≈ 0 trên test đầy đủ phải đọc so với Δ_mask; (2) nhóm "một" âm nhưng "chưa rõ" (−0,005 / −0,009, các seed không cùng dấu). Chỉ đo qua vector depth, vốn vô dụng cả trên MMSG; E2b (3 seed) cuối cùng **chưa nhất quán** giữa hai bộ VRD (VRD "cần thang chung", VRD-Trans "một phần"; nhánh "không cần thang chung" bị loại ở cả hai), nên luận điểm "depth chỉ giúp khi có thang chung trong cảnh" vẫn là lập luận, không phải thí nghiệm trên MMKG |
     | C3 | Trên MMSG, phần lợi của depth đến từ số độ sâu theo vùng (hiệu độ sâu đầu − đuôi), không đến từ đặc trưng ảnh depth | Bảng 2 × 2 `depth_map_only` / `depth_stats_only` (P2.10), thước đo phụ (E1) | **E3 (3 seed, test): đúng theo luật đặt trước** trên cả hai bộ VRD: phần lợi của `depth_stats` "có" ở cả hai cặp (+0,0082 / +0,0052 trên VRD, +0,0124 / +0,0143 trên VRD-Trans), vector depth "bằng" ở cả hai cặp (|Δ̄| ≤ 0,0022). Spatial-VG (1 seed) cùng hướng: `depth_stats_only` − `no_depth` +0,0084 "có", vector depth thêm +0,0009 "bằng". Số phụ: vector depth vẫn tăng MRR trong ảnh trên VRD (+0,008) nhưng chỉ 0 đến +0,003 trên VRD-Trans, và làm giảm đoán quan hệ (−0,02 đến −0,05), nên viết "không giúp ở MRR chính". Hình học box 2D (gán tay) mạnh hơn: `box` − `depth_stats_only` +0,018 / +0,016, nên viết "`depth_stats` là đường depth duy nhất có ích, nhưng nhỏ hơn hình học 2D". E2b: phần lợi của `depth_stats` cần thang chung của ảnh (`depth_stats_only` − `boxnorm` +0,0068 "có" trên cả hai bộ), tức cái có ích là độ sâu tương đối giữa các vật cùng cảnh. **E6 theo nhóm (29/11/2026):** `depth_stats_only` − `no_depth` "có" ở GEOMETRIC và POSSESSIVE trên cả ba bộ, lớn nhất ở POSSESSIVE (+0,014 / +0,021 / +0,010); trên DEPTH-ORDER chỉ VG "có" (+0,005, 1 seed), VRD "bằng", VRD-Trans "chưa rõ". **E10 (01/12/2026):** giả thuyết "depth là tín hiệu hai vật ở cùng chỗ" "chưa nhất quán" (VRD, VG "có"; VRD-Trans "chưa rõ"), nên không viết như cơ chế |
     | C4 | Depth có thêm gì ngoài hình học box 2D không | Đối chứng bằng box (E2) | **E3 (3 seed, test): có, nhỏ**: `box_grid9` − `box` +0,0060 (VRD) / +0,0113 (VRD-Trans), "có" trên cả hai bộ. Trên VRD-Trans gần như toàn bộ qua `image_first` (+0,019; trong ảnh 0,000), như E2; trên VRD chia đôi (`image_first` +0,004, trong ảnh +0,006). Đoán quan hệ giảm (−0,011 / −0,025). Tức phần depth thêm vào box chủ yếu giúp nhận ra vật thuộc ảnh nào, chỉ một phần nhỏ là hiểu quan hệ trong ảnh. **E6 (29/11/2026): phần depth thêm vào box không nằm ở quan hệ trước / sau** (T3: VRD "bằng" −0,0026, VRD-Trans "chưa rõ" +0,0062 → "chưa nhất quán giữa hai bộ"; T4: phần thêm dồn vào chỗ khác, VRD "có, âm" −0,0098). Phần thêm lớn nhất ở POSSESSIVE (+0,0155 / +0,0164, "có" trên cả hai bộ). Mắt xích 3 của chuỗi phân tích phải viết lại (xem dòng E6). **E10 (01/12/2026):** phần depth thêm vào box có lớn hơn ở cặp gần cùng độ sâu không: VRD "có", VRD-Trans "chưa rõ" |
@@ -1394,14 +1394,56 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         của thực thể mới so với lúc khởi tạo; (b) trọng số attention dành cho phần ID (theo quan hệ, vì có `rel_gate`);
         (c) thay ID của thực thể mới bằng vector trung bình khi đánh giá (chỉ chẩn đoán, không đổi kết quả baseline).
       - Bổ sung nếu còn GPU: NativE hoặc MoMoK trên FB15K-237-ind, so với FB15k-237-IMG.
-      - Thiết kế chưa viết.
+      - Thiết kế (duyệt 01/12/2026): `docs/superpowers/specs/2026-12-01-e8-id-models-design.md`. E8a theo từng truy vấn
+        (thực thể đã biết thấy / mới × đáp án thấy / mới), phép thử chính D = (MoMoK − GeometryMMKG ở nhóm toàn thực thể
+        đã thấy) − (cùng hiệu ở nhóm có thực thể mới), cả hai lần chạy MoMoK phải cùng hướng. E8b: kiểm tính điểm Python
+        khớp rank C++ trước, rồi (a)–(d).
+      - Code: `scripts/e8_mkgy_seen.py`, `scripts/e8_native_probe.py` (+ test); kết quả `experiment_results/e8a_mkgy.*`,
+        `experiment_results/e8b_native.*`.
+      - **E8a (xong 01/12/2026), luật đặt trước: "có" → dùng làm ví dụ trực quan.** MRR theo ô (đã biết / đáp án):
+
+        | Ô | Truy vấn | MoMoK | SNAG (đặc trưng gốc, chỉ báo) | GeometryMMKG `fixed` | Ngẫu nhiên |
+        |---|---|---|---|---|---|
+        | thấy / thấy | 4.550 | 0,441 | 0,450 | 0,430 | 0,0007 |
+        | thấy / mới | 352 | 0,0003 | 0,0001 | 0,185 | 0,0007 |
+        | mới / thấy | 352 | 0,0002 | 0,089 | 0,216 | 0,0007 |
+        | mới / mới | 72 | 0,016 | 0,0002 | 0,089 | 0,0007 |
+
+        D = +0,199 [+0,175, +0,225] "có" (so với `no_depth`: +0,185 "có"). Mô hình ID ngang GeometryMMKG khi mọi thực thể đã
+        thấy, nhưng rơi xuống ngang hoặc dưới mức ngẫu nhiên khi có thực thể mới. **Hai lần chạy MoMoK là một checkpoint:**
+        lần 4000 epoch có valid tốt nhất ở epoch 2000 (0,3492), cùng seed nên chọn đúng checkpoint của lần 2000 epoch (file
+        rank giống hệt từng byte); điều kiện "hai lần cùng hướng" thoả nhưng chỉ tính là một lần chạy. (Phụ cho P4.0: MoMoK
+        MKG-Y đạt đỉnh ở epoch 2000, tức E ≤ 2.666 → B = 4000.)
+      - **E8b (xong 01/12/2026), checkpoint NativE Spatial-VRD control seed 42.**
+        - (0) **Luật sửa sau khi thấy số của phép kiểm (người dùng duyệt 01/12/2026), trước khi tính (a)–(d):** luật cũ
+          (≥ 99,9 % hạng trùng) không đạt: 97,87 % trùng, 915 / 42.972 hạng lệch đúng 1 hoặc 2, đều ở rất sâu (trung vị
+          30.539, nhỏ nhất 215), |Δ MRR| 1,4e-9 (gần bằng điểm do dấu phẩy động). Luật mới: mọi hạng lệch ≤ 2, mọi hạng C++
+          ≤ 100 trùng, |Δ MRR| ≤ 1e-4 → đạt.
+        - (a) cos(khởi tạo, cuối) trung vị: thực thể mới 0,70, đã thấy 0,14 (dựng lại khởi tạo được, vì 0,70 ≫ 0); cả hai
+          đều đổi độ lớn nhiều (‖cuối − khởi tạo‖ / ‖khởi tạo‖ ≈ 4,5). Luật "không được học" (≥ 0,9) không đạt → chỉ báo số:
+          ID của thực thể mới bị cập nhật (khi làm mẫu âm) nhưng vẫn giữ phần lớn hướng ngẫu nhiên lúc khởi tạo.
+        - (b) **Attention đặt 98 % vào phần ID** (đã thấy 0,982 / ảnh 0,003 / text 0,015; mới 0,980 / 0,003 / 0,017): mô hình
+          gần như bỏ qua đặc trưng ảnh và text. Chỉ báo, nhưng là bằng chứng rõ nhất cho đường tắt qua ID.
+        - (c) Luật "tách nhóm mới, ngẫu nhiên trong nhóm" **không đạt** → viết đúng hình dạng: đáp án đứng trên 78 % ứng
+          viên đã thấy (tỉ lệ đã thấy đứng trên đáp án 0,224) và trên khoảng 79 % ứng viên mới (hạng phần trăm trong nhóm mới
+          trung bình 0,208, trung vị 0,110; KS so với phân bố đều D = 0,44). Tức NativE không xếp ngẫu nhiên: nó còn chút tín
+          hiệu, nhưng quá yếu (MRR 0,005, H@1 = 0). Giả thuyết "ngẫu nhiên trong nhóm mới" (tin nhắn gửi người hướng dẫn
+          29/11) bị bác bỏ; phải sửa lại với người hướng dẫn.
+        - (d) Thay ID của thực thể mới lúc test (chẩn đoán): trung bình ID đã thấy → MRR 0,0051 → 0,0353 (+0,030 [+0,029,
+          +0,032], "phần ID ngẫu nhiên là một nguyên nhân"), MR 20.449 → 5.999; vector 0 cho cùng mức (0,0352). Dù vậy vẫn
+          rất xa GeometryMMKG (0,26), khớp (b): đường đặc trưng không được huấn luyện để mang thông tin.
+        - **Câu viết cho C1:** mô hình ID học gần như toàn bộ qua bảng ID (98 % attention), nên với thực thể chưa thấy, phần
+          quan trọng nhất là vector gần như ngẫu nhiên; bỏ nhiễu đó tăng MRR gấp 7 nhưng vẫn thấp vì đường đặc trưng gần như
+          không được dùng.
     - **E9. Khử mơ hồ** (thêm 29/11/2026, theo góp ý 3; chỉ đánh giá lại checkpoint E3 hai bộ VRD):
       - Chia truy vấn (h, ?, t) theo khoảng cách điểm giữa quan hệ đúng và quan hệ sai cao nhất của `no_depth`; so tỉ lệ
         đúng của mô hình có depth theo từng nhóm; ma trận nhầm lẫn các cặp dễ nhầm (`behind` / `in front of`, `on` /
         `above`).
       - Dùng khoảng cách điểm, không dùng xác suất (điểm TransE không phải xác suất). Có thể ra kết quả âm (E1: đoán quan
         hệ hầu như không được depth giúp).
-      - Thiết kế chưa viết.
+      - Thiết kế (duyệt 01/12/2026): `docs/superpowers/specs/2026-12-01-e9-disambiguation-design.md`. Độ mơ hồ không dùng nhãn
+        (hiệu điểm top-1 − top-2 của `no_depth`); chia nhóm bằng một seed, đo bằng hai seed còn lại (tránh hồi quy về
+        trung bình), xoay vòng ba seed; phép thử chính D = Δ(mơ hồ) − Δ(chắc).
     - **E10. Phép thử cơ chế "hai vật ở cùng chỗ"** (thêm 29/11/2026, người dùng duyệt; kiểm quan sát khám phá của E6).
       Thiết kế: `docs/superpowers/specs/2026-11-29-e10-co-location-design.md` (duyệt 30/11/2026). Phép thử chính: trong cùng một quan hệ, bộ ba có độ chênh độ sâu nhỏ có được depth giúp nhiều hơn không (độ dốc theo hạng độ chênh, hiệu ứng cố định theo quan hệ, 3 seed).
       - Code: `scripts/e10_summary.py`, `tests/test_e10_summary.py`; kết quả `experiment_results/e10_summary.{md,json}`.
@@ -1426,16 +1468,20 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
           chỉ 15 quan hệ, Δ theo quan hệ đã được xem.
         - Không chạy thêm phép thử để cứu giả thuyết (mọi phép thử mới là khám phá). Nếu muốn tách độ khó: phân tích ghi rõ
           là khám phá, không thay kết luận đặt trước.
+    - **E11. ZipDepth so với Depth Anything V2** (thêm 01/12/2026, người dùng duyệt, gồm cả phần KG). Thiết kế:
+      `docs/superpowers/specs/2026-12-01-e11-depth-estimator-design.md`. Chỉ đổi bản đồ depth; ô mới `dav2_stats`,
+      `dav2_box_grid9` (hai bộ VRD), `fixed_dav2` (FB15k-237-IMG); tune như P2.10, 3 seed như E3; bảng DAV2 ở repo kết quả
+      private (v0 không đổi). Trả lời: phần lợi trên scene graph có phụ thuộc mô hình depth không, C4 và trước / sau (E6
+      T1–T4) với DAV2, C2 với DAV2. Khoảng 13–16 giờ GPU. Chưa code.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
-  - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → **E8 (MKG-Y, rồi NativE)
-    → E9** (laptop; duyệt 29/11/2026), E7 song song trên Molab → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
+  - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →
+    **E9** (laptop; duyệt 29/11/2026), E7 và E11 trên Molab song song (E11 duyệt 01/12/2026) → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
     duyệt, rồi mới code.
   - **Phương án nếu depth hầu như không có ích (29/11/2026):** bài vẫn viết được như bài phân tích có kết quả phần lớn âm,
     hoặc bài benchmark (ba bộ MMSG, giao thức, C1 / C5 không phụ thuộc depth). Điều kiện: phần âm khó bác bỏ (tune riêng,
     3 seed, nhiều cách đưa depth vào, nhiều họ mô hình, **hơn một mô hình depth**) và có cơ chế giải thích (E10).
-  - **Quyết định còn mở:** có chạy lại cho đàng hoàng phép so ZipDepth với DAV2 không (trả lời ý "nguồn depth khác cũng cho
-    được độ sâu"; cần train thêm). Sau E6, đây là lỗ hổng chính nếu bài viết theo hướng kết quả âm. (Mô hình chính đã chọn ở E2: `depth_stats_only` trên MMSG; box không vào mô hình chính
+  - **Quyết định còn mở:** không còn (phép so ZipDepth / DAV2 đã chốt là E11, 01/12/2026). (Mô hình chính đã chọn ở E2: `depth_stats_only` trên MMSG; box không vào mô hình chính
     và không cấp cho baseline; cách cấp depth cho baseline chốt 28/11/2026 ở mục 3.2.)
 - [ ] **P6.1** Experimental Setup: hai chế độ (transductive / inductive), giao thức ở mục 4, thống kê split (tỉ lệ thực thể chưa thấy, bậc thực thể, số thực thể trong `entity2id` không xuất hiện trong triplet).
 - [ ] **P6.2** Implementation Details: `type_constrain=False` là **thiết lập gốc của tác giả NativE**; chunked `cdist` và offload để trong phụ lục.
