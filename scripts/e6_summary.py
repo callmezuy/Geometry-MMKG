@@ -380,6 +380,24 @@ def summarize(e3_root, data_root, datasets, cells=None, seeds=None, kinds=None, 
         if rows:
             md += [f"### Front / back question (spec 6.4; {nseed})", "", *es.PAIR_HEAD, *rows, ""]
 
+        # the same tests with Depth Anything V2 (E11 spec 6.3)
+        rows = []
+        dd = d.setdefault("depth_order_dav2", {})
+        if {"dav2_stats", "no_depth"} <= set(complete):
+            dd["T1"] = d["groups"]["DEPTH-ORDER"]["pairs"]["dav2_stats - no_depth"]
+            dd["T2"] = diff_pair_stats(rr["dav2_stats"], rr["no_depth"], do, n_boot)
+            rows += [es._pair_row("T1 (DAV2): depth on DEPTH-ORDER", "dav2_stats", "no_depth", dd["T1"]),
+                     es._pair_row("T2 (DAV2): D = Δ(DEPTH-ORDER) − Δ(outside)", "dav2_stats", "no_depth", dd["T2"])]
+        if kind == "vrd" and {"dav2_box_grid9", "box"} <= set(complete):
+            dd["T3"] = d["groups"]["DEPTH-ORDER"]["pairs"]["dav2_box_grid9 - box"]
+            dd["T4"] = diff_pair_stats(rr["dav2_box_grid9"], rr["box"], do, n_boot)
+            dd["T3_in_image"] = d["groups"]["DEPTH-ORDER"]["aux"]["pairs"]["dav2_box_grid9 - box"]["in_image_mrr"]
+            rows += [es._pair_row("T3 (DAV2): depth beyond the box on DEPTH-ORDER", "dav2_box_grid9", "box", dd["T3"]),
+                     es._pair_row("T4 (DAV2): D = Δ(DEPTH-ORDER) − Δ(outside)", "dav2_box_grid9", "box", dd["T4"],
+                                  f"in-image Δ on DEPTH-ORDER {dd['T3_in_image']:+.4f}")]
+        if rows:
+            md += [f"### Front / back question with DAV2 (E11 spec 6.3; {nseed})", "", *es.PAIR_HEAD, *rows, ""]
+
         # per relation (reported only)
         rel_pairs = [p for p in (("depth_stats_only", "no_depth"), ("box", "depth_stats_only"))
                      if p[0] in complete and p[1] in complete]
@@ -408,9 +426,26 @@ def summarize(e3_root, data_root, datasets, cells=None, seeds=None, kinds=None, 
     return "\n".join(md) + "\n", data
 
 
+def read_depth_order_e11(t3_zip, t3_dav2):
+    """E11 spec 6.3: {VRD dataset: T3 verdict} with ZipDepth (E6) and with DAV2 -> (status, text)."""
+    miss = es._missing(t3_dav2, es.VRD_SETS)
+    if miss:
+        return "incomplete", f"the DAV2 front / back test needs {', '.join(miss)}"
+    dav2_yes = all(t3_dav2[d] == "yes" for d in es.VRD_SETS)
+    zip_yes = all(t3_zip.get(d) == "yes" for d in es.VRD_SETS)
+    detail = ", ".join(f"{d}: ZipDepth {t3_zip.get(d)}, DAV2 {t3_dav2[d]}" for d in es.VRD_SETS)
+    if dav2_yes and not zip_yes:
+        return "only with DAV2", ("the front / back gain beyond the 2D box appears only with a depth model that "
+                                  "separates front and back (DAV2): link 3 of the chain is rewritten as a positive "
+                                  f"result ({detail})")
+    if not dav2_yes:
+        return "not with either", f"depth does not help front / back relations with either depth model ({detail})"
+    return "with both", f"depth helps front / back relations beyond the box with both depth models ({detail})"
+
+
 def _claims(data, datasets, kinds):
     v = lambda st: (st or {}).get("verdict")  # noqa: E731
-    box, order, nobox = {}, {}, {}
+    box, order, nobox, order_dav2, t3_zip = {}, {}, {}, {}, {}
     for ds in datasets:
         d = data.get(ds) or {}
         if d.get("box_question"):
@@ -418,14 +453,22 @@ def _claims(data, datasets, kinds):
         do = d.get("depth_order") or {}
         if "T3" in do and "T4" in do:
             order[ds] = (v(do["T3"]), v(do["T4"]), do["T3_in_image"])
+            t3_zip[ds] = v(do["T3"])
         if "T1" in do and "T2" in do:
             nobox[ds] = (v(do["T1"]), v(do["T2"]))
+        dd = d.get("depth_order_dav2") or {}
+        if "T3" in dd and "T4" in dd:
+            order_dav2[ds] = (v(dd["T3"]), v(dd["T4"]), dd["T3_in_image"])
     lines = []
     if any(kinds.get(d) == "vrd" for d in datasets):
         lines += [("Box question", read_box_question(box)), ("Front / back with the box (T3, T4)",
                                                              read_depth_order(order))]
     if nobox:
         lines.append(("Front / back without the box (T1, T2)", read_depth_order_nobox(nobox)))
+    if order_dav2:
+        lines.append(("Front / back with the box, DAV2 (T3, T4; E11)", read_depth_order(order_dav2)))
+        lines.append(("ZipDepth vs DAV2 on front / back (E11 spec 6.3)",
+                      read_depth_order_e11(t3_zip, {k: x[0] for k, x in order_dav2.items()})))
     if not lines:
         return []
     return ["## Readings (pre-registered rules, spec 6.2 and 6.4)", ""] + [

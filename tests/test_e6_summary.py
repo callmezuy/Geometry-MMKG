@@ -218,6 +218,16 @@ def test_depth_order_question():
     assert e6.read_depth_order({vrd[0]: ("yes", "yes", 0.01)})[0] == "incomplete"
 
 
+def test_depth_order_e11_rule():
+    vrd = es.VRD_SETS
+    st, text = e6.read_depth_order_e11({d: "equal" for d in vrd}, {d: "yes" for d in vrd})
+    assert st == "only with DAV2" and "positive" in text
+    assert e6.read_depth_order_e11({d: "yes" for d in vrd}, {d: "yes" for d in vrd})[0] == "with both"
+    assert e6.read_depth_order_e11({d: "equal" for d in vrd}, {vrd[0]: "yes", vrd[1]: "unclear"})[0] == \
+        "not with either"
+    assert e6.read_depth_order_e11({}, {vrd[0]: "yes"})[0] == "incomplete"
+
+
 def test_depth_order_without_box():
     sets = ("Spatial-VRD", "Spatial-VRD-Trans", "Spatial-VG")
     st, text = e6.read_depth_order_nobox({d: ("yes", "yes") for d in sets})

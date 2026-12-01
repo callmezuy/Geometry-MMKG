@@ -11,6 +11,13 @@ tables; the fill vector is written to depth_stats.json.
 
 Only for scene graphs (one box per entity). Knowledge graphs have one whole image per entity and no shared scene.
 
+--model dav2 (E11, docs/superpowers/specs/2026-12-01-e11-depth-estimator-design.md 5.1): the same pipeline with the
+depth map of Depth Anything V2 base (depth-anything/Depth-Anything-V2-Base-hf, input resized to 518 px, output resized
+back to the ZipDepth grid) instead of ZipDepth; boxes, clipping, grid, per-image min-max and the fill are unchanged.
+DAV2 predicts relative inverse depth (larger = nearer), so after min-max 1 = nearest, as with ZipDepth. Output
+ent_depth_stats_dav2.pt / depth_stats_dav2.json (`fill --model dav2` re-fills that table). The default --model
+zipdepth is the v0 table, byte for byte.
+
   python scripts/depth_stats.py vrd --data data/Spatial-VRD --zip data/raw/vrd/visual-relationship-detection-vrd-dataset.zip --out data/_feat/Spatial-VRD
   python scripts/depth_stats.py vg --data data/Spatial-VG --zip images.zip images2.zip --image-data image_data.json.zip --out OUT
   python scripts/depth_stats.py fill --src data/Spatial-VRD --data data/Spatial-VRD-Trans --out data/_feat/Spatial-VRD-Trans
@@ -37,6 +44,21 @@ GRID = 32       # roi_align samples per side, as scripts/vrd_depth_stats.py
 CELLS = 3       # 3x3 grid -> 9 numbers
 TABLE = "ent_depth_stats.pt"
 INFO = "depth_stats.json"
+DAV2_NAME = ef.DAV2_NAME
+DAV2_RES = ef.DAV2_RES
+MODELS = ef.DEPTH_MODELS
+
+
+def table_names(model):
+    """(table file, info file) of a depth model: the v0 names for ZipDepth, a _dav2 suffix for DAV2."""
+    if model == "zipdepth":
+        return TABLE, INFO
+    return f"ent_depth_stats_{model}.pt", f"depth_stats_{model}.json"
+
+
+def load_depth_model(name, device):
+    """The depth model of extract_features (one definition for the v0 tables and E11)."""
+    return ef.load_depth_model(name, device)
 
 
 class DepthSceneSet(ef.SceneSet):
@@ -83,11 +105,11 @@ def grid_means(depth, rois):
 
 
 @torch.no_grad()
-def compute(pool, scenes, n_ent, device, img_batch, workers):
+def compute(pool, scenes, n_ent, device, img_batch, workers, model="zipdepth"):
     """Raw table [n_ent, 9] (NaN where no box was encoded) and run statistics."""
     loader = DataLoader(DepthSceneSet(pool, scenes), batch_size=img_batch, num_workers=workers,
                         collate_fn=ef.collate)
-    zd = ef.load_zipdepth(device)
+    zd = load_depth_model(model, device)
     out = np.full((n_ent, CELLS * CELLS), np.nan, dtype=np.float32)
     n_img, n_box, errors, outside, t0 = 0, 0, [], [], time.time()
     for bi, batch in enumerate(loader):
@@ -97,7 +119,7 @@ def compute(pool, scenes, n_ent, device, img_batch, workers):
         if not good:
             continue
         with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
-            depth = zd(ef.norm_img(torch.stack([b["full"] for b in good]).to(device))).float()
+            depth = zd(torch.stack([b["full"] for b in good]).to(device)).float()
         if depth.shape[-1] != ef.DEPTH_RES or depth.shape[-2] != ef.DEPTH_RES:
             depth = F.interpolate(depth, size=(ef.DEPTH_RES, ef.DEPTH_RES), mode="bilinear", align_corners=False)
         lo = depth.amin(dim=(1, 2, 3), keepdim=True)
@@ -142,16 +164,17 @@ def code_commit():
         return None
 
 
-def save(table, info, out_dir):
+def save(table, info, out_dir, model="zipdepth"):
+    table_name, info_name = table_names(model)
     os.makedirs(out_dir, exist_ok=True)
     assert table.dtype == np.float32 and np.isfinite(table).all()
-    torch.save(torch.from_numpy(table), os.path.join(out_dir, TABLE))
-    with open(os.path.join(out_dir, INFO), "w", encoding="utf-8", newline="\n") as f:
+    torch.save(torch.from_numpy(table), os.path.join(out_dir, table_name))
+    with open(os.path.join(out_dir, info_name), "w", encoding="utf-8", newline="\n") as f:
         json.dump(info, f, indent=2, ensure_ascii=False)
-    print(f"wrote {os.path.join(out_dir, TABLE)} {tuple(table.shape)} and {INFO}")
+    print(f"wrote {os.path.join(out_dir, table_name)} {tuple(table.shape)} and {info_name}")
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dataset", choices=["vrd", "vg", "fill"])
     ap.add_argument("--data", required=True, help="dataset dir (entity2id.txt, train2id.txt, ent_img_mask.pt, ...)")
@@ -160,23 +183,31 @@ def main():
     ap.add_argument("--image-data", help="vg: image_data.json.zip")
     ap.add_argument("--src", help="fill: dataset dir whose ent_depth_stats.pt is re-filled for --data")
     ap.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
-    ap.add_argument("--img-batch", type=int, default=16, help="images per ZipDepth batch")
-    a = ap.parse_args()
-    base = {"table": TABLE, "content": f"{CELLS}x{CELLS} grid means of the per-image min-max normalised ZipDepth "
-                                       "depth map inside the entity box (1 = nearest)",
-            "depth_model": f"ZipDepth zipdepth_base ({ef.DEPTH_RES}px, per-image min-max)", "grid_samples": GRID,
-            "data": a.data, "code_commit": code_commit()}
+    ap.add_argument("--img-batch", type=int, default=16, help="images per depth-model batch")
+    ap.add_argument("--model", choices=MODELS, default="zipdepth", help="depth model (dav2: E11)")
+    a = ap.parse_args(argv)
+    table_name, _ = table_names(a.model)
+    if a.model == "zipdepth":
+        base = {"table": TABLE, "content": f"{CELLS}x{CELLS} grid means of the per-image min-max normalised ZipDepth "
+                                           "depth map inside the entity box (1 = nearest)",
+                "depth_model": f"ZipDepth zipdepth_base ({ef.DEPTH_RES}px, per-image min-max)", "grid_samples": GRID,
+                "data": a.data, "code_commit": code_commit()}
+    else:
+        base = {"table": table_name, "content": f"{CELLS}x{CELLS} grid means of the per-image min-max normalised "
+                                                "Depth Anything V2 depth map inside the entity box (1 = nearest)",
+                "depth_model": f"{DAV2_NAME} ({DAV2_RES}px input, resized to {ef.DEPTH_RES}px, per-image min-max)",
+                "grid_samples": GRID, "data": a.data, "code_commit": code_commit()}
 
     if a.dataset == "fill":
         same = (open(os.path.join(a.src, "entity2id.txt"), "rb").read()
                 == open(os.path.join(a.data, "entity2id.txt"), "rb").read())
         assert same, "fill: entity2id.txt of --src and --data differ"
-        src_table = torch.load(os.path.join(a.src, TABLE), weights_only=True).numpy()
+        src_table = torch.load(os.path.join(a.src, table_name), weights_only=True).numpy()
         src_mask = torch.load(os.path.join(a.src, "ent_img_mask.pt"), weights_only=True).numpy().astype(bool)
         raw = src_table.copy()
         raw[~src_mask] = np.nan
         table, finfo = fill_table(raw, a.data)
-        return save(table, {**base, "refilled_from": a.src, **finfo}, a.out)
+        return save(table, {**base, "refilled_from": a.src, **finfo}, a.out, a.model)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if a.dataset == "vrd":
@@ -184,9 +215,9 @@ def main():
     else:
         pool, scenes, n_ent, _ = ef.vg_scenes(a.data, a.zip, a.image_data)
     print(f"{a.dataset}: {len(scenes):,} images, {n_ent:,} entities, device {device}", flush=True)
-    raw, run = compute(pool, scenes, n_ent, device, a.img_batch, a.workers)
+    raw, run = compute(pool, scenes, n_ent, device, a.img_batch, a.workers, a.model)
     table, finfo = fill_table(raw, a.data)
-    save(table, {**base, **run, **finfo}, a.out)
+    save(table, {**base, **run, **finfo}, a.out, a.model)
 
 
 if __name__ == "__main__":

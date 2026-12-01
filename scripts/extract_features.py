@@ -230,6 +230,28 @@ def load_zipdepth(device):
     return m.to(device).eval()
 
 
+DAV2_NAME = "depth-anything/Depth-Anything-V2-Base-hf"
+DAV2_RES = 518
+DEPTH_MODELS = ("zipdepth", "dav2")
+
+
+def load_depth_model(name, device):
+    """Callable: [B,3,R,R] images in [0, 1] -> [B,1,h,w] depth (larger = nearer before the per-image min-max).
+    zipdepth = the v0 depth model; dav2 = Depth Anything V2 base (E11), input resized to 518 px."""
+    if name == "zipdepth":
+        zd = load_zipdepth(device)
+        return lambda x: zd(norm_img(x))
+    if name != "dav2":
+        raise ValueError(f"unknown depth model {name!r}")
+    from transformers import AutoModelForDepthEstimation
+    m = AutoModelForDepthEstimation.from_pretrained(DAV2_NAME).to(device).eval()
+
+    def run(x):
+        x = F.interpolate(x, size=(DAV2_RES, DAV2_RES), mode="bicubic", align_corners=False).clamp(0, 1)
+        return m(pixel_values=norm_img(x)).predicted_depth.unsqueeze(1)
+    return run
+
+
 def norm_img(x):
     return (x - MEAN.to(x.device)) / STD.to(x.device)
 
@@ -263,12 +285,14 @@ def encode_text(texts, device, max_len, batch=32):
 
 
 # --------------------------------------------------------------------------- main loop
-def extract(pool, scenes, n_ent, out_dir, device, workers, img_batch, enc_batch):
-    """Sum DINOv2 features of every crop into its entity row; returns (rgb_sum, depth_sum, count, errors, outside)."""
+def extract(pool, scenes, n_ent, out_dir, device, workers, img_batch, enc_batch, depth_model="zipdepth",
+            depth_only=False):
+    """Sum DINOv2 features of every crop into its entity row; returns (rgb_sum, depth_sum, count, errors, outside).
+    depth_only (E11): encode only the depth crops (rgb_sum stays 0)."""
     from transformers import AutoModel
 
     dino = AutoModel.from_pretrained(DINO_NAME).to(device).eval()
-    zd = load_zipdepth(device)
+    zd = load_depth_model(depth_model, device)
     rgb = np.lib.format.open_memmap(os.path.join(out_dir, "_rgb.npy"), mode="w+", dtype=np.float32, shape=(n_ent, 768))
     dep = np.lib.format.open_memmap(os.path.join(out_dir, "_depth.npy"), mode="w+", dtype=np.float32, shape=(n_ent, 768))
     cnt = np.zeros(n_ent, dtype=np.int32)
@@ -284,11 +308,17 @@ def extract(pool, scenes, n_ent, out_dir, device, workers, img_batch, enc_batch)
             rest_r, rest_d = torch.cat(q_rgb)[enc_batch:], torch.cat(q_dep)[enc_batch:]
             q_ids, q_rgb, q_dep = q_ids[enc_batch:], [rest_r] if len(rest_r) else [], [rest_d] if len(rest_d) else []
             with torch.no_grad(), torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
-                x = torch.cat([norm_img(r.to(device, non_blocking=True).float() / 255.0), norm_img(d.to(device))])
+                if depth_only:
+                    x = norm_img(d.to(device))
+                else:
+                    x = torch.cat([norm_img(r.to(device, non_blocking=True).float() / 255.0), norm_img(d.to(device))])
                 f = dino(pixel_values=x).pooler_output.float().cpu().numpy()
             ids = np.array(ids)
-            np.add.at(rgb, ids, f[: len(ids)])  # an entity can have several images in one batch
-            np.add.at(dep, ids, f[len(ids) :])
+            if depth_only:
+                np.add.at(dep, ids, f)
+            else:
+                np.add.at(rgb, ids, f[: len(ids)])  # an entity can have several images in one batch
+                np.add.at(dep, ids, f[len(ids) :])
             np.add.at(cnt, ids, 1)
 
     t0 = time.time()
@@ -298,7 +328,7 @@ def extract(pool, scenes, n_ent, out_dir, device, workers, img_batch, enc_batch)
         outside += [e for b in batch for e in b["outside"]]
         if good:
             with torch.no_grad(), torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
-                depth = zd(norm_img(torch.stack([b["full"] for b in good]).to(device))).float()  # [B,1,384,384]
+                depth = zd(torch.stack([b["full"] for b in good]).to(device)).float()  # [B,1,384,384]
             if depth.shape[-1] != DEPTH_RES:
                 depth = F.interpolate(depth, size=(DEPTH_RES, DEPTH_RES), mode="bilinear", align_corners=False)
             lo = depth.amin(dim=(1, 2, 3), keepdim=True)
@@ -370,6 +400,45 @@ def fill_and_save(R, D, mask, data_dir, out_dir, mean_concat, chunk=200_000):
             "filled_entities": int((~mask).sum()), "filled_train_entities": int((train & ~mask).sum())}
 
 
+def depth_only_run(a, pool, scenes, n_ent, n_box, device, extra):
+    """E11 (docs/superpowers/specs/2026-12-01-e11-depth-estimator-design.md 5.1): the depth vectors with another depth
+    model, every other step as v0 (same images, crops, per-image min-max, DINOv2, mean over the entity's images, one
+    constant = mean of the train entities with an image for the rows without an image)."""
+    t0 = time.time()
+    rgb, dep, cnt, errors, outside = extract(pool, scenes, n_ent, a.out, device, a.workers, a.img_batch, a.enc_batch,
+                                             depth_model=a.depth_model, depth_only=True)
+    del rgb  # Windows cannot delete a memory-mapped file while any reference is alive
+    mask = cnt > 0
+    v0_mask = torch.load(os.path.join(a.data, "ent_img_mask.pt"), weights_only=True).numpy().astype(bool)
+    if not np.array_equal(mask, v0_mask):
+        if not a.limit:
+            raise ValueError(f"entities with an image ({int(mask.sum())}) differ from ent_img_mask.pt ({int(v0_mask.sum())})")
+        print(f"--limit {a.limit}: image mask not checked (debug run)", flush=True)
+    D = np.asarray(dep, dtype=np.float32).copy()
+    D[mask] /= cnt[mask][:, None]
+    train = train_entity_ids(a.data, n_ent)
+    src = np.flatnonzero(train & mask)
+    fill = D[src].astype(np.float64).mean(0).astype(np.float32)
+    D[~mask] = fill
+    name = f"ent_depth_emb_{a.depth_model}.pt"
+    torch.save(torch.from_numpy(D), os.path.join(a.out, name))
+    stats = {"dataset": a.dataset, "data": a.data, "table": name, "n_entities": n_ent, "images": len(scenes),
+             "entity_crops": n_box, "entities_with_image": int(mask.sum()), "n_unreadable": len(errors),
+             "boxes_outside_image": len(outside),
+             "encoder": f"{DAV2_NAME} ({DAV2_RES}px input, resized to {DEPTH_RES}px, per-image min-max) -> "
+                        f"{DINO_NAME} pooler_output",
+             "fill": {"train_entities_with_image": int(len(src)), "filled_entities": int((~mask).sum())},
+             "quality_rows_with_image": quality(D, np.flatnonzero(mask)), "limit": a.limit,
+             "seconds": round(time.time() - t0), **extra}
+    with open(os.path.join(a.out, f"feature_stats_{a.depth_model}.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(stats, f, indent=2, ensure_ascii=False)
+    del dep
+    gc.collect()
+    for fn in ["_rgb.npy", "_depth.npy"]:
+        os.remove(os.path.join(a.out, fn))
+    print(json.dumps(stats, indent=2, ensure_ascii=False))
+
+
 def run_fill(a):
     """Re-fill the tables of --feat for dataset --data (same entity2id, different train split)."""
     same = open(os.path.join(a.feat_data, "entity2id.txt"), "rb").read() == open(os.path.join(a.data, "entity2id.txt"), "rb").read()
@@ -405,6 +474,9 @@ def main():
                     help="crops per DINOv2 batch (x2: rgb + depth). RTX 3050 4 GB: 64 runs at ~175 crops/s, "
                          "256 (512 images, 4.6 GB) spills into shared memory and drops to ~21 crops/s")
     ap.add_argument("--limit", type=int, default=0, help="debug: only the first N images")
+    ap.add_argument("--depth-model", choices=DEPTH_MODELS, default="zipdepth",
+                    help="dav2 (E11): only the depth vectors, with Depth Anything V2, written to ent_depth_emb_dav2.pt; "
+                         "the image mask must equal the dataset's ent_img_mask.pt")
     a = ap.parse_args()
 
     if a.dataset == "fill":
@@ -426,6 +498,8 @@ def main():
         scenes = scenes[: a.limit]
     n_box = sum(len(b) for _, b in scenes)
     print(f"{len(scenes):,} images, {n_box:,} entity crops, {n_ent:,} entities", flush=True)
+    if a.depth_model != "zipdepth":
+        return depth_only_run(a, pool, scenes, n_ent, n_box, device, extra)
     text_file = "entity2textlong.txt" if os.path.exists(os.path.join(a.data, "entity2textlong.txt")) else "entity2text.txt"
     rows = [l.rstrip("\n").split("\t", 1) for l in open(os.path.join(a.data, text_file), encoding="utf-8") if l.strip()]
     if len(rows[0]) == 1 and rows[0][0].isdigit():  # Spatial-VG has a count header, the others do not

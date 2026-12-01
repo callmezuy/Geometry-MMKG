@@ -63,6 +63,19 @@ TDD; chạy mọi file test trước khi báo xong.
 - `train.py` thêm `--depth-emb PATH` (mặc định: bảng của dataset), đọc vector depth từ file khác; chỉ là tầng dữ liệu, mô
   hình không đổi. Tên lần chạy kèm thẻ bảng như `--depth-stats` để không trùng.
 - Lưu bảng ở `geometry-e11/<dataset>/` của repo kết quả, ghi sha256 vào `e3_cell.json` của ô (như E2b).
+- **Ghi chú khi code (01/12/2026):**
+  - Kiểm hồi quy đạt: `depth_stats.py vrd` (ZipDepth) chạy bằng code mới ra bảng giống hệt từng bit `ent_depth_stats.pt`
+    v0 của Spatial-VRD.
+  - Bảng DAV2 hai bộ VRD dựng trên laptop (4.999 ảnh, 93.807 box như ZipDepth, khoảng 5 phút); VRD-Trans bằng `fill
+    --model dav2`. sha256: Spatial-VRD `3fd9e1f1…`, VRD-Trans `3bc702e0…` (ghi đủ trong notebook, `E11_SHA256`). Tương quan
+    từng ô giữa grid9 ZipDepth và DAV2 trung bình 0,47 (khớp probe P2.9), nên hai mô hình depth cho thông tin thật sự khác
+    nhau.
+  - **Vector depth DAV2 của FB15k-237-IMG trích trên laptop, không trên Molab:** ảnh FB15k-237 (zip 3 GB) chỉ có trên máy;
+    trích trên laptop (`extract_features.py kg --depth-model dav2`, chế độ chỉ depth, khoảng 3,7 giờ) rồi chỉ đưa bảng
+    lên repo kết quả, khỏi phải đưa ảnh lên HF. Chế độ này kiểm mặt nạ ảnh trùng `ent_img_mask.pt` của v0.
+  - `extract_features.load_depth_model` là định nghĩa duy nhất của hai mô hình depth (`depth_stats.py` dùng lại).
+  - Hàm tune dùng chung của notebook (`tune_depth_stats_arm`) nhận thêm biến thể và tham số phụ, để tune `fixed_dav2`
+    với `--depth-emb`; E2 / E2b gọi như cũ.
 
 ### 5.2 Các ô
 

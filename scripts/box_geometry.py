@@ -17,6 +17,11 @@ numbers of the local build (counts exact, sums to relative 1e-6: log may differ 
 
   python scripts/box_geometry.py --data data/Spatial-VRD --annotations data/Spatial-VRD \
       --out results/geometry-e2/Spatial-VRD/box_geometry.pt --check
+
+--grid9 PATH (E11, docs/superpowers/specs/2026-12-01-e11-depth-estimator-design.md 5.1): take the 9 depth numbers of
+box_grid9 from another table (ent_depth_stats_dav2.pt) instead of the dataset's ent_depth_stats.pt. The box columns
+are unchanged, so --check compares the counts and the box columns only, and the summary records the sha256 of the
+grid9 table.
 """
 import argparse
 import json
@@ -97,22 +102,28 @@ def _col_sums(x):
     return [float(v) for v in np.nansum(x.astype(np.float64), axis=0)]
 
 
-def build(data_dir, annotation_dir):
-    """The two tables of one dataset (see the module docstring) plus a summary for check()."""
+def build(data_dir, annotation_dir, grid9_path=None):
+    """The two tables of one dataset (see the module docstring) plus a summary for check(). grid9_path: another
+    [N, 9] depth table for box_grid9 (E11); default the dataset's ent_depth_stats.pt."""
     entity2id = read_entity2id(os.path.join(data_dir, "entity2id.txt"))
     box = box_table(entity2id, [os.path.join(annotation_dir, fn) for fn in ANNOTATIONS])
-    grid9 = torch.load(os.path.join(data_dir, "ent_depth_stats.pt"), map_location="cpu", weights_only=True).float()
+    gpath = grid9_path or os.path.join(data_dir, "ent_depth_stats.pt")
+    grid9 = torch.load(gpath, map_location="cpu", weights_only=True).float()
     if tuple(grid9.shape) != (len(entity2id), 9):
-        raise ValueError(f"{data_dir}/ent_depth_stats.pt: expected [{len(entity2id)}, 9], got {tuple(grid9.shape)}")
+        raise ValueError(f"{gpath}: expected [{len(entity2id)}, 9], got {tuple(grid9.shape)}")
     box_t = torch.from_numpy(box).float()
     both = torch.cat([box_t, grid9], dim=1)
     n_nan = int(np.isnan(box).any(axis=1).sum())
     summary = {"dataset": os.path.basename(os.path.normpath(data_dir)), "n_entities": len(entity2id),
                "n_with_box": len(entity2id) - n_nan, "n_nan": n_nan,
-               "col_sums_box": _col_sums(box_t.numpy()), "col_sums_box_grid9": _col_sums(both.numpy())}
+               "col_sums_box": _col_sums(box_t.numpy()), "col_sums_box_grid9": _col_sums(both.numpy()),
+               "grid9": os.path.basename(gpath), "grid9_default": grid9_path is None}
+    if grid9_path is not None:
+        import hashlib
+        summary["grid9_sha256"] = hashlib.sha256(open(gpath, "rb").read()).hexdigest()
     return {"box": box_t, "box_grid9": both, "model": "box",
             "source": {"annotations": [os.path.basename(annotation_dir.rstrip("/\\"))] + list(ANNOTATIONS),
-                       "grid9": "ent_depth_stats.pt"},
+                       "grid9": os.path.basename(gpath)},
             "summary": summary}
 
 
@@ -125,7 +136,8 @@ def check(summary, dataset, expected=None):
     for k in ("n_entities", "n_with_box", "n_nan"):
         if summary[k] != exp[k]:
             raise ValueError(f"{dataset}: {k} = {summary[k]}, expected {exp[k]}")
-    for k in ("col_sums_box", "col_sums_box_grid9"):
+    keys = ("col_sums_box", "col_sums_box_grid9") if summary.get("grid9_default", True) else ("col_sums_box",)
+    for k in keys:
         for j, (a, b) in enumerate(zip(summary[k], exp[k])):
             if abs(a - b) > REL_TOL * max(1.0, abs(b)):
                 raise ValueError(f"{dataset}: {k}[{j}] = {a!r}, expected {b!r}")
@@ -137,8 +149,10 @@ def main(argv=None):
     p.add_argument("--annotations", required=True, help="folder with the Spatial-VRD sg_*_annotations.json")
     p.add_argument("--out", required=True, help="output .pt (a .json summary is written next to it)")
     p.add_argument("--check", action="store_true", help="compare with EXPECTED (exit 1 when different)")
+    p.add_argument("--grid9", default=None, help="E11: another [N, 9] depth table for box_grid9 (e.g. "
+                                                 "ent_depth_stats_dav2.pt)")
     a = p.parse_args(argv)
-    out = build(a.data, a.annotations)
+    out = build(a.data, a.annotations, a.grid9)
     s = out.pop("summary")
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     torch.save(out, a.out)

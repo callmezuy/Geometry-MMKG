@@ -136,6 +136,9 @@ def parse_args(argv=None):
                    help="drop depth per entity while training (design: 0.3; 0 = off)")
     p.add_argument("--text-proj", action=argparse.BooleanOptionalAction, default=True,
                    help="learned projection of text, identity at init (design: on)")
+    p.add_argument("--depth-emb", default=None, metavar="PATH",
+                   help="E11: depth vectors from this [N, d] table instead of ent_depth_emb.pt (GeometryMMKG only; "
+                        "the run tag gets demb_<name>)")
     p.add_argument("--depth-stats", default="auto", metavar="auto|none|data|PATH[:KEY]",
                    help="per-entity depth statistics added as W_s s after the normalisation, W_s = 0 at init (P2.9). "
                         "auto (design) = the dataset table on scene graphs, none elsewhere; none = off; data = "
@@ -203,7 +206,15 @@ def options_tag(args):
         parts.append("tproj")
     if args.depth_stats:
         parts.append("dstat" if args.depth_stats == "data" else "dstat_" + depth_stats_name(args.depth_stats))
+    if getattr(args, "depth_emb", None):
+        parts.append("demb_" + depth_emb_name(args.depth_emb))
     return "-".join(parts) or "base"
+
+
+def depth_emb_name(path):
+    """'.../ent_depth_emb_dav2.pt' -> 'dav2' (the file stem after 'ent_depth_emb_')."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    return stem.split("ent_depth_emb_", 1)[-1]
 
 
 SCENE_GRAPHS = ("Spatial-VRD", "Spatial-VRD-Trans", "Spatial-VG")
@@ -384,7 +395,9 @@ def main(argv=None):
     gen = set_seed(args.seed)
     n_ent = read_count(os.path.join(data_dir, "entity2id.txt"))
     n_rel = read_count(os.path.join(data_dir, "relation2id.txt"))
-    feats = load_entity_features(data_dir, device, keep_on_gpu=keep)
+    if args.depth_emb and args.model != "geometry":
+        raise SystemExit("--depth-emb is a GeometryMMKG option (E11)")
+    feats = load_entity_features(data_dir, device, keep_on_gpu=keep, depth_path=args.depth_emb)
     train = load_triples(data_dir, "train")
     valid = load_triples(data_dir, "valid")
     test = None if args.dev else load_triples(data_dir, "test")

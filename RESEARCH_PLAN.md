@@ -1523,7 +1523,12 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       `docs/superpowers/specs/2026-12-01-e11-depth-estimator-design.md`. Chỉ đổi bản đồ depth; ô mới `dav2_stats`,
       `dav2_box_grid9` (hai bộ VRD), `fixed_dav2` (FB15k-237-IMG); tune như P2.10, 3 seed như E3; bảng DAV2 ở repo kết quả
       private (v0 không đổi). Trả lời: phần lợi trên scene graph có phụ thuộc mô hình depth không, C4 và trước / sau (E6
-      T1–T4) với DAV2, C2 với DAV2. Khoảng 13–16 giờ GPU. Chưa code.
+      T1–T4) với DAV2, C2 với DAV2. Khoảng 13–16 giờ GPU.
+      - **Code (01/12/2026, chưa commit):** `depth_stats.py --model dav2` (kiểm hồi quy ZipDepth: giống hệt từng bit bảng v0),
+        `box_geometry.py --grid9`, `extract_features.py kg --depth-model dav2` (chỉ depth), `train.py --depth-emb`, ô E11 trong
+        `e3_cells.E11_CELLS`, ô "E11" (tune) và ô E3 của notebook, cặp và luật đọc E11 trong `e3_summary` / `e6_summary`, test.
+      - Bảng DAV2 hai bộ VRD đã dựng (tương quan từng ô với ZipDepth 0,47); vector depth DAV2 của FB15k-237-IMG đang trích trên
+        laptop (ảnh chỉ có trên máy). Các bảng cần đưa lên `geometry-e11/<dataset>/` (chờ người dùng đồng ý upload).
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →

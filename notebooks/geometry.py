@@ -854,19 +854,21 @@ def _(
     snapshot_download,
     sys,
 ):
-    def tune_depth_stats_arm(exp, arm, table_spec, tag, status, token):
-        """Tune depth_stats_only fed one table (E2, E2b) like P2.10: the base grid, then up to 6 rounds of the edge /
-        convergence rules of scripts/tune_summary.py recomputed from every finished point; points already on HF are
-        skipped. Results: <exp>/<DATASET>/<arm>/depth_stats_only/<config>/. tag = options_tag() of scripts/train.py
-        for --depth-stats table_spec (it names the files). status[f"{arm} {config}"] gets each point's state."""
+    def tune_depth_stats_arm(exp, arm, table_spec, tag, status, token, variant="depth_stats_only", extra=()):
+        """Tune one variant fed one table (E2, E2b: depth_stats_only + --depth-stats; E11: also fixed + --depth-emb
+        through `extra`) like P2.10: the base grid, then up to 6 rounds of the edge / convergence rules of
+        scripts/tune_summary.py recomputed from every finished point; points already on HF are skipped. Results:
+        <exp>/<DATASET>/<arm>/<variant>/<config>/. tag = options_tag() of scripts/train.py for these arguments (it
+        names the files). status[f"{arm} {config}"] gets each point's state."""
         sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
         import tune_summary as _ts
 
-        prefix = f"{exp}/{DATASET}/{arm}/depth_stats_only"
+        prefix = f"{exp}/{DATASET}/{arm}/{variant}"
+        table_args = ["--depth-stats", table_spec] if table_spec else []
 
         def run_point(lr, do, done, epochs=None):
             cfg = f"lr{lr:g}-do{do:g}" + (f"-ep{epochs}" if epochs else "")
-            stem = f"geometry_{DATASET}_depth_stats_only_{tag}_{cfg}_seed42"
+            stem = f"geometry_{DATASET}_{variant}_{tag}_{cfg}_seed42"
             sub = f"{prefix}/{cfg}"
             out = os.path.join(WORK_DIR, "results", *sub.split("/"))
             os.makedirs(out, exist_ok=True)
@@ -877,7 +879,7 @@ def _(
             print(f"=== {exp} {arm} {cfg}, code {CODE_COMMIT} ===", flush=True)
             code = run_resumable(
                 ["python", os.path.join(REPO_ROOT, "scripts", "train.py"), "--data", DATA_DIR, "--variant",
-                 "depth_stats_only", "--depth-stats", table_spec, "--seed", "42", "--tune", "--lr", str(lr),
+                 variant, *table_args, *extra, "--seed", "42", "--tune", "--lr", str(lr),
                  "--dropout", str(do), "--out", out, *(["--epochs", str(epochs)] if epochs else [])],
                 REPO_ROOT, out, sub, stem, token, int(resume_min_ui.value))
             status[f"{arm} {cfg}"] = "xong" if code == 0 else f"lỗi (exit {code})"
@@ -895,7 +897,7 @@ def _(
             for root in (os.path.join(hf, exp, DATASET, arm), os.path.join(WORK_DIR, "results", exp, DATASET, arm)):
                 for r in _ts.load_runs(root) if os.path.isdir(root) else []:
                     runs[(r["config"]["lr"], r["config"]["dropout"], r["epochs"])] = r
-            c = _ts.choose(list(runs.values())).get("depth_stats_only", {})
+            c = _ts.choose(list(runs.values())).get(variant, {})
             todo = [(p["lr"], p["dropout"], None) for p in c.get("edge_points", [])]
             if c.get("rerun"):
                 todo.append((c["rerun"]["lr"], c["rerun"]["dropout"], c["rerun"]["epochs"]))
@@ -957,7 +959,60 @@ def _(DATASET, DATA_DIR, DATA_REVISION, REPO_ROOT, RESULTS_REPO, WORK_DIR, os, s
             raise RuntimeError(f"sha256 của bảng không khớp bản dựng ở máy: `{_sha}`")
         return _table, _sha
 
-    return E2B_SHA256, build_box_table, fetch_boxnorm_table
+    # E11 (thiết kế 01/12/2026): bảng depth của Depth Anything V2, dựng ở máy (scripts/depth_stats.py --model dav2,
+    # scripts/extract_features.py kg --depth-model dav2), tải từ repo kết quả geometry-e11/<dataset>/, kiểm sha256.
+    E11_SHA256 = {
+        "Spatial-VRD": {"stats": "3fd9e1f18d20a0f38def0c77e3798d14d94e82622072a87c42f28724ab59a8df"},
+        "Spatial-VRD-Trans": {"stats": "3bc702e0c1fadcc1ebf7f0837293c58f367a355e2c9d4330803d48e814d37d5a"},
+        "FB15k-237-IMG": {"emb": None},
+    }
+
+    def fetch_e11_table(kind, token):
+        """(path, sha256) of the E11 DAV2 table of DATASET (kind 'stats' or 'emb'); RuntimeError otherwise."""
+        import hashlib as _hashlib
+
+        sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+        import e3_cells as _e3c
+
+        _want = E11_SHA256.get(DATASET, {}).get(kind)
+        if _want is None:
+            raise RuntimeError(f"chưa có bảng E11 `{kind}` cho {DATASET} (sha256 chưa ghi trong notebook).")
+        _name = _e3c.E11_TABLES[kind]
+        _dir = os.path.join(WORK_DIR, "e11_tables")
+        snapshot_download(RESULTS_REPO, repo_type="dataset", token=token, local_dir=_dir,
+                          allow_patterns=[f"geometry-e11/{DATASET}/{_name}"])
+        _table = os.path.join(_dir, "geometry-e11", DATASET, _name)
+        if not os.path.exists(_table):
+            raise RuntimeError(f"chưa có `geometry-e11/{DATASET}/{_name}` trên repo kết quả.")
+        _h = _hashlib.sha256()
+        with open(_table, "rb") as _f:
+            for _blk in iter(lambda: _f.read(1 << 24), b""):
+                _h.update(_blk)
+        _sha = _h.hexdigest()
+        print(f"{_table}: sha256 {_sha}", flush=True)
+        if _sha != _want:
+            raise RuntimeError(f"sha256 của bảng không khớp bản dựng ở máy: `{_sha}`")
+        return _table, _sha
+
+    def build_box_dav2_table(token):
+        """Path of box + DAV2 grid9 (box_geometry.py --grid9 <DAV2 table>), box columns checked; RuntimeError."""
+        sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+        import box_geometry as _bg
+
+        _stats, _ = fetch_e11_table("stats", token)
+        _ann = os.path.join(WORK_DIR, "e2", "annotations")
+        snapshot_download(repo_id="callmezuy/spatial-vrd", repo_type="dataset", revision=DATA_REVISION,
+                          local_dir=_ann, allow_patterns=list(_bg.ANNOTATIONS))
+        _table = os.path.join(WORK_DIR, "e11", DATASET, "box_geometry_dav2.pt")
+        _rc = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "scripts", "box_geometry.py"), "--data",
+                              DATA_DIR, "--annotations", _ann, "--out", _table, "--grid9", _stats, "--check"],
+                             text=True, capture_output=True)
+        print(_rc.stdout + _rc.stderr, flush=True)
+        if _rc.returncode != 0:
+            raise RuntimeError(f"bảng box + DAV2 không qua kiểm tra:\n\n```\n{_rc.stdout[-1500:]}\n```")
+        return _table
+
+    return E11_SHA256, E2B_SHA256, build_box_dav2_table, build_box_table, fetch_boxnorm_table, fetch_e11_table
 
 
 @app.cell
@@ -1092,6 +1147,70 @@ def _(DATASET, REPO_ROOT, RESULTS_REPO, WORK_DIR, e2b_status, hf_token_ui, mo, o
 
 
 @app.cell
+def _(DATASET, mo):
+    # E11 (RESEARCH_PLAN P6.0, duyệt 01/12/2026): các ô với Depth Anything V2 thay ZipDepth, tune như P2.10, chỉ valid.
+    e11_btn = mo.ui.run_button(label="▶ Chạy tune E11")
+    _arms = {"Spatial-VRD": ["dav2_stats", "dav2_box_grid9"], "Spatial-VRD-Trans": ["dav2_stats", "dav2_box_grid9"],
+             "FB15k-237-IMG": ["fixed_dav2"]}.get(DATASET, [])
+    e11_arms_ui = mo.ui.multiselect(options=_arms, value=_arms, label="Ô")
+    mo.vstack([
+        mo.md(f"### E11 `{DATASET}`: ZipDepth so với Depth Anything V2\n\n"
+              "Chỉ đổi bản đồ depth: `dav2_stats` = `depth_stats_only` với grid9 của DAV2; `dav2_box_grid9` = box ghép "
+              "grid9 của DAV2; `fixed_dav2` = `fixed` với vector depth của DAV2 (`--depth-emb`). Bảng dựng ở máy, tải "
+              "từ `geometry-e11/<dataset>/` và kiểm sha256. Tune như P2.10: lưới gốc rồi luật biên / hội tụ, seed 42, "
+              "**chỉ valid**. Kết quả: `geometry-e11/<dataset>/<ô>/<biến thể>/<cấu hình>/`. Chỉ có cho "
+              "Spatial-VRD, Spatial-VRD-Trans và FB15k-237-IMG."),
+        e11_arms_ui,
+        e11_btn,
+    ])
+    return e11_arms_ui, e11_btn
+
+
+@app.cell
+def _(
+    DATASET,
+    DATA_DIR,
+    REPO_ROOT,
+    build_box_dav2_table,
+    e11_arms_ui,
+    e11_btn,
+    fetch_e11_table,
+    hf_token_ui,
+    mo,
+    os,
+    sys,
+    tune_depth_stats_arm,
+):
+    mo.stop(not e11_btn.value, mo.md("⏸ Bấm **▶ Chạy tune E11** để bắt đầu."))
+    _token = hf_token_ui.value.strip()
+    mo.stop(not _token, mo.md("⚠ Chưa nhập HF token ở ô phía trên."))
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e3_cells as _e3c
+
+    e11_status = {}
+    for _arm in e11_arms_ui.value:
+        try:
+            if _arm == "dav2_stats":
+                _t, _ = fetch_e11_table("stats", _token)
+                _spec, _extra = _t, []
+            elif _arm == "dav2_box_grid9":
+                _spec, _extra = f"{build_box_dav2_table(_token)}:box_grid9", []
+            else:
+                _t, _ = fetch_e11_table("emb", _token)
+                _spec, _extra = None, ["--depth-emb", _t]
+        except RuntimeError as _e:
+            e11_status[_arm] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
+            continue
+        _variant = _e3c.cell_variant(_arm)
+        _args = ["--data", DATA_DIR, "--variant", _variant, *(["--depth-stats", _spec] if _spec else []), *_extra]
+        tune_depth_stats_arm("geometry-e11", _arm, _spec, _e3c.predicted_options_tag(_args), e11_status, _token,
+                             variant=_variant, extra=_extra)
+    mo.md("### E11 tune\n\n" + ("\n".join(f"- `{_k}`: {_s}" for _k, _s in e11_status.items())
+                                 or "Không còn điểm nào cần chạy."))
+    return (e11_status,)
+
+
+@app.cell
 def _(DATASET, MODEL, REPO_ROOT, mo, os, sys):
     # E3 (RESEARCH_PLAN P6.0; docs/superpowers/specs/2026-11-27-e3-official-runs-design.md): chạy chính thức trên test.
     sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
@@ -1128,12 +1247,14 @@ def _(
     REPO_ROOT,
     RESULTS_REPO,
     WORK_DIR,
+    build_box_dav2_table,
     build_box_table,
     e3_btn,
     e3_cells_ui,
     e3_seeds_ui,
     e3c,
     fetch_boxnorm_table,
+    fetch_e11_table,
     hf_token_ui,
     json,
     mo,
@@ -1156,7 +1277,8 @@ def _(
     _e3_dir = e3c.e3_root(MODEL)
     _patterns = [f"{_mr.results_dir(MODEL, 'tune')}/{DATASET}/*/*/metrics_*.json"]
     if MODEL == "geometry":   # E2 / E2b folders only feed the GeometryMMKG box cells
-        _patterns += [f"geometry-e2/{DATASET}/*/*/*/metrics_*.json", f"geometry-e2b/{DATASET}/*/*/*/metrics_*.json"]
+        _patterns += [f"geometry-e2/{DATASET}/*/*/*/metrics_*.json", f"geometry-e2b/{DATASET}/*/*/*/metrics_*.json",
+                      f"geometry-e11/{DATASET}/*/*/*/metrics_*.json"]
     _patterns += [f"{_e3_dir}/{DATASET}/*/{e3c.RECORD}", f"{_e3_dir}/{DATASET}/*/metrics_*.json"]
     snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf, allow_patterns=_patterns)
     e3_status = {}
@@ -1176,7 +1298,7 @@ def _(
         except ValueError as _e:
             e3_status[_cell] = f"chưa tune xong, bỏ qua ({_e})"
             continue
-        _spec, _sha = None, None
+        _spec, _sha, _emb = None, None, None
         try:
             if _cell in e3c.BOX_CELLS:
                 _box = _box or build_box_table()
@@ -1184,13 +1306,20 @@ def _(
             elif _cell == e3c.BOXNORM_CELL:
                 _t, _sha = fetch_boxnorm_table(_token)
                 _spec = f"{_t}:grid9"
+            elif _cell == "dav2_stats":
+                _spec, _sha = fetch_e11_table("stats", _token)
+            elif _cell == "dav2_box_grid9":
+                _t = build_box_dav2_table(_token)
+                _spec, _sha = f"{_t}:box_grid9", e3c.table_digest(_t, ("box_grid9",))
+            elif _cell == "fixed_dav2":
+                _emb, _sha = fetch_e11_table("emb", _token)
         except RuntimeError as _e:
             e3_status[_cell] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
             continue
         _sub = f"{_e3_dir}/{DATASET}/{_cell}"
         _out = os.path.join(WORK_DIR, "results", *_sub.split("/"))
         os.makedirs(_out, exist_ok=True)
-        _rec = e3c.cell_record(_r, _spec, _sha, CODE_COMMIT)
+        _rec = e3c.cell_record(_r, _spec, _sha, CODE_COMMIT, depth_emb=_emb)
         _old = _metrics_of(_sub, _out, e3c.RECORD)
         if _old is not None:
             try:
@@ -1198,7 +1327,7 @@ def _(
             except ValueError as _e:
                 e3_status[_cell] = f"cấu hình / bảng khác lần trước, dừng: {_e}"
                 continue
-        _tag = e3c.predicted_options_tag(e3c.train_args(_r, DATA_DIR, 42, _out, _spec))
+        _tag = e3c.predicted_options_tag(e3c.train_args(_r, DATA_DIR, 42, _out, _spec, _emb))
         if _tag != _r["options_tag"]:
             e3_status[_cell] = f"sai tag, không chạy: train.py sẽ ghi `{_tag}`, lần tune là `{_r['options_tag']}`"
             continue
@@ -1230,7 +1359,7 @@ def _(
                     break
             _code = run_resumable(
                 ["python", os.path.join(REPO_ROOT, "scripts", "train.py"),
-                 *e3c.train_args(_r, DATA_DIR, _s, _out, _spec)],
+                 *e3c.train_args(_r, DATA_DIR, _s, _out, _spec, _emb)],
                 REPO_ROOT, _out, _sub, _stem, _token, int(resume_min_ui.value))
             _m = _metrics_of(_sub, _out, _name) if os.path.exists(os.path.join(_out, _name)) else None
             if _code == _MISMATCH and _m is not None:

@@ -51,7 +51,8 @@ def test_pair_stats():
 
 
 def test_pairs():
-    assert es.PAIRS["mmkg"] == [("fixed", "no_depth", "C2")]
+    assert es.PAIRS["mmkg"][0] == ("fixed", "no_depth", "C2")
+    assert ("fixed_dav2", "no_depth") in [(a, b) for a, b, _ in es.PAIRS["mmkg"]]
     vrd = [(a, b) for a, b, _ in es.PAIRS["vrd"]]
     for p in (("depth_stats_only", "no_depth"), ("fixed", "depth_map_only"), ("depth_map_only", "no_depth"),
               ("fixed", "depth_stats_only"), ("box_grid9", "box"), ("box", "depth_stats_only"),
@@ -59,6 +60,21 @@ def test_pairs():
         assert p in vrd, p
     assert [(a, b) for a, b, _ in es.PAIRS["vg"]] == [("depth_stats_only", "no_depth"), ("fixed", "no_depth"),
                                                        ("fixed", "depth_stats_only")]
+    for p in (("dav2_stats", "no_depth"), ("dav2_stats", "depth_stats_only"), ("dav2_box_grid9", "box"),
+              ("dav2_box_grid9", "box_grid9")):
+        assert p in vrd, p
+
+
+def test_e11_readers():
+    vrd = ("Spatial-VRD", "Spatial-VRD-Trans")
+    assert es.read_e11_estimator({d: "equal" for d in vrd})[0] == "estimator-independent"
+    assert es.read_e11_estimator({d: "yes" for d in vrd})[0] == "DAV2 larger"
+    assert es.read_e11_estimator({d: "yes (negative)" for d in vrd})[0] == "ZipDepth larger"
+    assert es.read_e11_estimator({vrd[0]: "yes", vrd[1]: "equal"})[0] == "inconsistent"
+    assert es.read_e11_estimator({vrd[0]: "yes"})[0] == "incomplete"
+    assert es.read_e11_c2("equal")[0] == "holds"
+    assert es.read_e11_c2("yes")[0] == "rewrite" and es.read_e11_c2("yes (negative)")[0] == "rewrite"
+    assert es.read_e11_c2("unclear")[0] == "report as is"
 
 
 def test_pairs_feature_transe():

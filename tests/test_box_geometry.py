@@ -88,6 +88,28 @@ def test_build_and_grid9_concat():
     assert abs(s["col_sums_box"][8] - (math.log(0.04) + math.log(0.1) + math.log(0.008))) < 1e-6
 
 
+def test_other_grid9_table():
+    """E11: box_grid9 built from another depth table; the box columns stay, --check compares only them."""
+    with tempfile.TemporaryDirectory() as root:
+        data, ann, grid9 = _write(root)
+        other = os.path.join(root, "ent_depth_stats_dav2.pt")
+        torch.save(grid9 + 1.0, other)
+        base = bg.build(data, ann)
+        out = bg.build(data, ann, other)
+        assert torch.equal(out["box_grid9"][:, 9:], grid9 + 1.0)
+        assert torch.equal(torch.nan_to_num(out["box_grid9"][:, :9], 7.0), torch.nan_to_num(base["box"], 7.0))
+        s = out["summary"]
+        assert s["grid9"] == "ent_depth_stats_dav2.pt" and not s["grid9_default"] and len(s["grid9_sha256"]) == 64
+        expected = {"Spatial-VRD": json.loads(json.dumps(base["summary"]))}
+        bg.check(s, "Spatial-VRD", expected)                   # box columns equal, the grid9 sums are not compared
+        torch.save(torch.zeros(5, 9), other)
+        try:
+            bg.build(data, ann, other)
+            raise AssertionError("a table with the wrong row count must be refused")
+        except ValueError:
+            pass
+
+
 def test_check():
     with tempfile.TemporaryDirectory() as root:
         data, ann, _ = _write(root)

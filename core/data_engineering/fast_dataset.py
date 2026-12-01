@@ -112,12 +112,16 @@ class EntityFeatures:
         return self.geo[ids.to(self.store)].to(self.device, non_blocking=True)
 
 
-def load_entity_features(data_dir, device, keep_on_gpu=None):
+def load_entity_features(data_dir, device, keep_on_gpu=None, depth_path=None):
     """Load the v0 feature tables and check them (shape, dtype, finite, mask length).
-    keep_on_gpu: None = automatic (tables on the GPU if they take < 50% of the free memory)."""
+    keep_on_gpu: None = automatic (tables on the GPU if they take < 50% of the free memory).
+    depth_path: read the depth vectors from this file instead of ent_depth_emb.pt (E11: another depth model; the
+    table must hold the same entities in the same order, checked by the shape)."""
     n = read_count(os.path.join(data_dir, "entity2id.txt"))
     load = lambda fn: torch.load(os.path.join(data_dir, fn), map_location="cpu", weights_only=True)  # noqa: E731
-    tables = {k: load(f"ent_{k}_emb.pt") for k in ("text", "rgb", "depth")}
+    tables = {k: load(f"ent_{k}_emb.pt") for k in ("text", "rgb")}
+    tables["depth"] = (load("ent_depth_emb.pt") if depth_path is None
+                       else torch.load(depth_path, map_location="cpu", weights_only=True))
     mask = load("ent_img_mask.pt")
     for k, x in tables.items():
         if x.dim() != 2 or x.shape[0] != n or x.dtype != torch.float32:

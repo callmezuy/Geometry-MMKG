@@ -37,12 +37,21 @@ E7_CELLS = {
     "FB15k-237-IMG": ("fixed_no_rgb", "fixed_no_text", "text_only"),
     "Spatial-VRD": ("depth_stats_no_rgb", "depth_stats_no_text", "text_only"),
 }
+# E11 depth model (docs/superpowers/specs/2026-12-01-e11-depth-estimator-design.md 5.2): the same cells with Depth
+# Anything V2 instead of ZipDepth; tuned in geometry-e11/<dataset>/<cell>/, tables in geometry-e11/<dataset>/
+E11_CELLS = {
+    "FB15k-237-IMG": ("fixed_dav2",),
+    "Spatial-VRD": ("dav2_stats", "dav2_box_grid9"),
+    "Spatial-VRD-Trans": ("dav2_stats", "dav2_box_grid9"),
+}
+E11_VARIANT = {"fixed_dav2": "fixed", "dav2_stats": "depth_stats_only", "dav2_box_grid9": "depth_stats_only"}
+E11_TABLES = {"stats": "ent_depth_stats_dav2.pt", "emb": "ent_depth_emb_dav2.pt"}
 CELLS = {
-    "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"],
+    "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"],
     "FB15K-237-ind": MMKG_CELLS,
     "MKG-Y": MMKG_CELLS,
-    "Spatial-VRD": VRD_CELLS + E7_CELLS["Spatial-VRD"],
-    "Spatial-VRD-Trans": VRD_CELLS,
+    "Spatial-VRD": VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"],
+    "Spatial-VRD-Trans": VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"],
     "Spatial-VG": ("no_depth", "fixed", "depth_stats_only"),
 }
 FT_MMKG_CELLS = ("no_depth", "depth")
@@ -73,7 +82,13 @@ def e3_root(model="geometry"):
 
 
 def cell_variant(cell):
+    if cell in E11_VARIANT:
+        return E11_VARIANT[cell]
     return TABLE_VARIANT if cell in BOX_CELLS or cell == BOXNORM_CELL else cell
+
+
+def is_e11(cell):
+    return cell in E11_VARIANT
 
 
 def source_dir(dataset, cell, model="geometry"):
@@ -85,6 +100,8 @@ def source_dir(dataset, cell, model="geometry"):
         return f"geometry-e2/{dataset}/{cell}"
     if cell == BOXNORM_CELL:
         return f"geometry-e2b/{dataset}/{BOXNORM_CELL}"
+    if is_e11(cell):
+        return f"geometry-e11/{dataset}/{cell}"
     return f"geometry-tune/{dataset}"
 
 
@@ -127,13 +144,17 @@ def table_digest(path, keys):
     return h.hexdigest()
 
 
-def cell_record(resolved, depth_stats, table_sha256, e3_code_commit):
-    """e3_cell.json content; depth_stats is reduced to '<file name>[:<key>]' (no machine path)."""
+def cell_record(resolved, depth_stats, table_sha256, e3_code_commit, depth_emb=None):
+    """e3_cell.json content; depth_stats is reduced to '<file name>[:<key>]' and depth_emb to its file name (no
+    machine path). depth_emb (E11) is recorded only when given, so earlier records keep their keys."""
     if depth_stats:
         path, sep, key = depth_stats.rpartition(":") if ":" in os.path.basename(depth_stats) else (depth_stats, "", "")
         depth_stats = os.path.basename(path) + (f":{key}" if sep else "")
-    return {**resolved, "depth_stats": depth_stats or None, "table_sha256": table_sha256,
-            "e3_code_commit": e3_code_commit}
+    rec = {**resolved, "depth_stats": depth_stats or None, "table_sha256": table_sha256,
+           "e3_code_commit": e3_code_commit}
+    if depth_emb:
+        rec["depth_emb"] = os.path.basename(depth_emb)
+    return rec
 
 
 def check_cell_record(existing, new):
@@ -150,14 +171,17 @@ def stem(dataset, variant, options_tag, seed, model="geometry"):
     return train.run_stem(model, dataset, variant, options_tag, seed)
 
 
-def train_args(resolved, data_dir, seed, out, depth_stats_spec=None):
-    """train.py arguments of one official seed; seed 42 carries the --expect-valid gate (exact float repr)."""
+def train_args(resolved, data_dir, seed, out, depth_stats_spec=None, depth_emb=None):
+    """train.py arguments of one official seed; seed 42 carries the --expect-valid gate (exact float repr).
+    depth_emb (E11): the depth vector table of another depth model."""
     a = ["--data", data_dir, "--variant", resolved["variant"], "--seed", str(seed), "--lr", repr(resolved["lr"]),
          "--dropout", repr(resolved["dropout"]), "--epochs", str(resolved["epochs"]), "--out", out]
     if resolved.get("model") == "feature_transe":
         a += ["--model", "feature_transe"]
     if depth_stats_spec:
         a += ["--depth-stats", depth_stats_spec]
+    if depth_emb:
+        a += ["--depth-emb", depth_emb]
     if seed == 42:
         e = resolved["expected"]
         a += ["--expect-valid", f"{e['valid_mrr']!r}:{e['best_epoch']}"]
