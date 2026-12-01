@@ -9,11 +9,13 @@ section 4).
   depth_stats_only (core/models/end_to_end.py VARIANTS; the last two split the depth input of the scene graphs into
   the depth map and the depth statistics, VARIANT_DEPTH_STATS).
 * --model feature_transe (P3.1): the Feature-TransE baseline (core/models/feature_transe.py), variants no_depth
-  (text + RGB) and depth (text + RGB + depth map, plus the depth statistics concatenated to the input on the scene
-  graphs under --depth-stats auto, as GeometryMMKG), same training, selection, tuning, epoch budget, resume and output
+  (text + RGB), depth (text + RGB + depth map, plus the depth statistics concatenated to the input on the
+  scene graphs under --depth-stats auto, as GeometryMMKG) and depth_stats_only (text + RGB + the depth statistics, no depth
+  map; needs the statistics), same training, selection, tuning, epoch budget, resume and output
   as GeometryMMKG. It reads the constant-filled feature tables as they are (missing images: section 3.2 rule 1;
   checked against ent_fill.pt) and takes none of the other GeometryMMKG options below (they are switched off for it).
-  Names: stem feature-transe_<dataset>_<variant>[_<config>]_seed<seed>, folders results/feature-transe{,-tune,-dev}/.
+  Names (run_stem): stem feature-transe_<dataset>_<variant>[_<options tag>][_<config>]_seed<seed>,
+  folders results/feature-transe{,-tune,-dev}/.
 * Frozen design (P2.8 / P2.9, 19/11/2026) is the default: --input-norm, --depth-dropout 0.3, --text-proj and
   --depth-stats auto (the dataset's ent_depth_stats.pt on the scene graphs Spatial-VRD, Spatial-VRD-Trans and
   Spatial-VG; none on the knowledge graphs). Ablations switch them off: --no-input-norm, --depth-dropout 0,
@@ -84,8 +86,9 @@ EPOCH_BUDGET = {
 DEFAULT_BUDGET = (100, 10)
 VG_VALID_MAX = 5000         # RESEARCH_PLAN.md 4.9
 GATE_SAMPLE = 4096          # entities (with an image) used for the gate statistics
-# Feature-TransE (P3.1): variant -> use_depth. Its folders / stems use this prefix instead of "geometry".
-FT_VARIANTS = {"no_depth": False, "depth": True}
+# Feature-TransE (P3.1): variant -> (use_depth, needs depth statistics). Its folders / stems use this prefix instead
+# of "geometry". depth_stats_only (28/11/2026): the depth statistics without the depth vector.
+FT_VARIANTS = {"no_depth": (False, False), "depth": (True, False), "depth_stats_only": (False, True)}
 MODEL_PREFIX = {"geometry": "geometry", "feature_transe": "feature-transe"}
 # E3 seed-42 gate (docs/superpowers/specs/2026-11-27-e3-official-runs-design.md 5.3): the official run must repeat
 # the tune run (same best epoch, best valid MRR within EXPECT_VALID_TOL) before test is evaluated.
@@ -104,14 +107,20 @@ def parse_expect_valid(s):
         raise argparse.ArgumentTypeError(f"expected <valid MRR>:<best epoch>, got {s!r}") from None
 
 
+def run_stem(model, dataset, variant, options_tag, seed, config=None):
+    """File stem of a run: <prefix>_<dataset>_<variant>[_<options tag>][_<config>]_seed<seed> ('base' = no tag)."""
+    return (f"{MODEL_PREFIX[model]}_{dataset}_{variant}" + ("" if options_tag == "base" else f"_{options_tag}")
+            + (f"_{config}" if config else "") + f"_seed{seed}")
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data", required=True, help="dataset folder, e.g. data/Spatial-VRD")
     p.add_argument("--model", default="geometry", choices=list(MODEL_PREFIX),
                    help="geometry = GeometryMMKG; feature_transe = the Feature-TransE baseline (P3.1)")
     p.add_argument("--variant", default=None, choices=sorted(set(VARIANTS) | set(FT_VARIANTS)),
-                   help="GeometryMMKG: one of VARIANTS (default full); Feature-TransE: no_depth or depth "
-                        "(default no_depth)")
+                   help="GeometryMMKG: one of VARIANTS (default full); Feature-TransE: no_depth, depth or "
+                        "depth_stats_only (default no_depth)")
     p.add_argument("--epochs", type=int, default=None, help="default: EPOCH_BUDGET of the dataset (P2.10)")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--batch-size", type=int, default=1024)
@@ -158,8 +167,8 @@ def parse_args(argv=None):
         p.error(f"--variant {args.variant} is not a {args.model} variant ({', '.join(variants)})")
     if args.model == "feature_transe":
         # GeometryMMKG development options do not exist in Feature-TransE: switch them off so that names,
-        # metrics and the resume key say what actually ran. Depth statistics are depth information, so only the
-        # depth variant reads them (--depth-stats auto: on the scene graphs, decided 25/11/2026).
+        # metrics and the resume key say what actually ran. no_depth is forced to --depth-stats none; depth and
+        # depth_stats_only read the statistics under --depth-stats auto (on the scene graphs, decided 25/11/2026).
         args.rel_gate, args.input_norm, args.depth_dropout, args.text_proj = False, False, 0.0, False
         if args.variant == "no_depth":
             args.depth_stats = "none"
@@ -355,9 +364,8 @@ def main(argv=None):
     is_geo = args.model == "geometry"
     prefix = MODEL_PREFIX[args.model]
     tag = options_tag(args)
-    stem = (f"{prefix}_{dataset}_{args.variant}"
-            f"{'' if tag == 'base' else '_' + tag}"
-            + (f"_{config_tag(args, budget_epochs)}" if args.tune else "") + f"_seed{args.seed}")
+    stem = run_stem(args.model, dataset, args.variant, tag, args.seed,
+                    config_tag(args, budget_epochs) if args.tune else None)
     if args.out:
         out_dir = args.out
     elif args.tune:
@@ -408,7 +416,11 @@ def main(argv=None):
                                   **model_kwargs, **options).to(device)
     else:
         d = feats.text.shape[1]
-        model_kwargs = dict(feature_dim=d, embed_dim=d, hidden_dim=d, use_depth=FT_VARIANTS[args.variant],
+        use_depth, needs_stats = FT_VARIANTS[args.variant]
+        if needs_stats and depth_stats_info is None:
+            raise SystemExit(f"variant {args.variant} needs depth statistics; {dataset} has none "
+                             "(or --depth-stats none)")
+        model_kwargs = dict(feature_dim=d, embed_dim=d, hidden_dim=d, use_depth=use_depth,
                             depth_stats_dim=0 if depth_stats_info is None else depth_stats_info["dim"])
         options = {}
         n_filled = check_constant_fill(feats, data_dir, model_kwargs["use_depth"])

@@ -552,7 +552,31 @@ def _(DATASET, RESULTS_REPO, WORK_DIR, hf_token_ui, json, mo, os, snapshot_downl
 
 
 @app.cell
-def _(DATASET, HAS_DEPTH_STATS, VARIANT_NAMES, mo):
+def _(mo):
+    model_ui = mo.ui.radio(options={"GeometryMMKG": "geometry", "Feature-TransE": "feature_transe"},
+                           value="GeometryMMKG", label="Mô hình")
+    mo.vstack([
+        mo.md("### Mô hình cho Tune và E3\n\nLựa chọn này chỉ áp dụng cho ô Tune, bảng tune, E3 và bảng E3 bên dưới. "
+              "Các ô train, E1, E2, E2b luôn là GeometryMMKG. Feature-TransE ghi vào `feature-transe-tune/` và "
+              "`feature-transe-e3/`, không đụng tới các thư mục `geometry-*`."),
+        model_ui,
+    ])
+    return (model_ui,)
+
+
+@app.cell
+def _(model_ui):
+    # read in its own cell so a change of the radio re-runs every cell that uses MODEL
+    MODEL = model_ui.value
+    return (MODEL,)
+
+
+@app.cell
+def _(DATASET, HAS_DEPTH_STATS, MODEL, REPO_ROOT, VARIANT_NAMES, mo, os, sys):
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e3_cells as _e3c
+    import model_runs as _mr
+
     # P2.10 (quyết định 19/11/2026): lưới lr x dropout, tune riêng mọi biến thể (cách A), seed 42, chỉ valid.
     # Thiết kế đóng băng và ngân sách epoch = mặc định của scripts/train.py (EPOCH_BUDGET), không truyền tay.
     # Mọi biến thể ở FB15k-237-IMG và Spatial-VRD; ở 4 bộ còn lại là cách gộp được chọn + no_depth + constant_fixed.
@@ -569,26 +593,32 @@ def _(DATASET, HAS_DEPTH_STATS, VARIANT_NAMES, mo):
     _main += _split if DATASET == "Spatial-VRD-Trans" else []
     _main += ["depth_stats_only"] if DATASET == "Spatial-VG" else []
     _all = [_v for _v in VARIANT_NAMES if _v not in _split or DATASET == "Spatial-VRD"]
-    tune_variants_ui = mo.ui.multiselect(options=[_v for _v in VARIANT_NAMES if _v not in _split or HAS_DEPTH_STATS],
-                                         value=_all if _ablation else _main,
-                                         label="Biến thể tune")
+    _options = [_v for _v in VARIANT_NAMES if _v not in _split or HAS_DEPTH_STATS]
+    _value = _all if _ablation else _main
+    if MODEL == "feature_transe":
+        # Feature-TransE tunes exactly the variants of its E3 cells
+        _options = _value = list(_e3c.cells("feature_transe")[DATASET])
+    tune_variants_ui = mo.ui.multiselect(options=_options, value=_value, label="Biến thể tune")
     tune_lrs_ui = mo.ui.text(value="1e-4,3e-4,1e-3", label="LR (lưới)")
     tune_dos_ui = mo.ui.text(value="0.1,0.3", label="Dropout (lưới)")
     tune_mode_ui = mo.ui.radio(options=["Lưới gốc", "Mở rộng biên"], value="Lưới gốc", label="Chế độ (Mở rộng biên = luật biên + luật hội tụ)")
     tune_btn = mo.ui.run_button(label="▶ Chạy tune (P2.10)")
     mo.vstack([
-        mo.md(f"### Tune `{DATASET}` (P2.10)\n\nMỗi điểm lưới là một lần `train.py --tune` (chỉ valid, seed 42, "
+        mo.md(f"### Tune `{DATASET}` (P2.10), mô hình **{'Feature-TransE' if MODEL == 'feature_transe' else 'GeometryMMKG'}**\n\nMỗi điểm lưới là một lần `train.py --tune` (chỉ valid, seed 42, "
               "thiết kế đóng băng, số epoch theo ngân sách của dataset). Điểm đã có kết quả trên HF thì bỏ qua, nên "
-              "bấm lại sau khi bị ngắt sẽ chạy tiếp phần còn thiếu. Kết quả: `geometry-tune/<dataset>/<biến thể>/<cấu hình>/`.\n\n"
+              f"bấm lại sau khi bị ngắt sẽ chạy tiếp phần còn thiếu. Kết quả: `{_mr.results_dir(MODEL, 'tune')}/<dataset>/<biến thể>/<cấu hình>/`.\n\n"
               "**Mở rộng biên** (luật 20/11/2026): sau lưới gốc, `tune_summary.py` tìm các điểm một bậc ra ngoài biên cho "
               "biến thể có cấu hình chọn nằm ở biên; notebook chạy chúng rồi tính lại, lặp tới khi không còn điểm nào.\n\n"
-              f"Ở 4 bộ ngoài FB15k-237-IMG và Spatial-VRD, mô hình chính là cách gộp **`{_fusion}`** (luật chọn cách "
-              "gộp, 22/11/2026), so với `no_depth` và `constant_fixed` (vector hằng cho thực thể thiếu ảnh như "
-              "baseline; không chạy ở Spatial-VG vì chỉ 6 box thiếu ảnh). Ở FB15k-237-IMG và Spatial-VRD, biến thể đã "
-              "có kết quả trên HF được bỏ qua.\n\n"
-              "**Bảng 2 × 2 của depth** (24/11/2026, chỉ Spatial-VRD và Spatial-VRD-Trans): `depth_map_only` (vector "
-              "depth, không số độ sâu theo vùng) và `depth_stats_only` (số độ sâu theo vùng, không vector depth), cùng "
-              "`fixed` (cả hai) và `no_depth` (không có gì)."),
+              + (f"Feature-TransE tune đúng các biến thể của ô E3: `no_depth`, `depth` và `depth_stats_only` "
+                 f"(`depth_stats_only` cần bảng số độ sâu của hai bộ VRD), lưu ở `feature-transe-tune/{DATASET}/<biến thể>/<cấu hình>/`."
+                 if MODEL == "feature_transe" else
+                 f"Ở 4 bộ ngoài FB15k-237-IMG và Spatial-VRD, mô hình chính là cách gộp **`{_fusion}`** (luật chọn cách "
+                 "gộp, 22/11/2026), so với `no_depth` và `constant_fixed` (vector hằng cho thực thể thiếu ảnh như "
+                 "baseline; không chạy ở Spatial-VG vì chỉ 6 box thiếu ảnh). Ở FB15k-237-IMG và Spatial-VRD, biến thể đã "
+                 "có kết quả trên HF được bỏ qua.\n\n"
+                 "**Bảng 2 × 2 của depth** (24/11/2026, chỉ Spatial-VRD và Spatial-VRD-Trans): `depth_map_only` (vector "
+                 "depth, không số độ sâu theo vùng) và `depth_stats_only` (số độ sâu theo vùng, không vector depth), cùng "
+                 "`fixed` (cả hai) và `no_depth` (không có gì).")),
         mo.hstack([tune_variants_ui, tune_lrs_ui, tune_dos_ui]),
         tune_mode_ui,
         tune_btn,
@@ -601,7 +631,7 @@ def _(
     CODE_COMMIT,
     DATASET,
     DATA_DIR,
-    HAS_DEPTH_STATS,
+    MODEL,
     REPO_ROOT,
     RESULTS_REPO,
     WORK_DIR,
@@ -623,16 +653,17 @@ def _(
     mo.stop(not tune_btn.value, mo.md("⏸ Bấm **▶ Chạy tune** để bắt đầu."))
     _token = hf_token_ui.value.strip()
     mo.stop(not _token, mo.md("⚠ Chưa nhập HF token ở ô phía trên."))
-    # same tag as scripts/train.py options_tag() for the frozen design
-    _tag = "inorm-ddrop0.3-tproj" + ("-dstat" if HAS_DEPTH_STATS else "")
-    _prefix = f"geometry-tune/{DATASET}"
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import model_runs as _mr
+
+    _prefix = f"{_mr.results_dir(MODEL, 'tune')}/{DATASET}"
     tune_status = {}
 
     def _run_point(_v, _lr, _do, _done, _epochs=None):
         # _epochs: only for the convergence rerun (twice the budget); same '-ep' suffix as train.py config_tag()
-        _cfg = f"lr{_lr:g}-do{_do:g}" + (f"-ep{_epochs}" if _epochs else "")
-        _stem = f"geometry_{DATASET}_{_v}_{_tag}_{_cfg}_seed42"
-        _out = os.path.join(WORK_DIR, "results", "geometry-tune", DATASET, _v, _cfg)
+        # names, folder and train.py arguments come from model_runs.tune_point
+        _p = _mr.tune_point(MODEL, DATASET, DATA_DIR, _v, _lr, _do, WORK_DIR, _epochs)
+        _cfg, _stem, _out = _p["cfg"], _p["stem"], _p["out"]
         os.makedirs(_out, exist_ok=True)
         _metrics = f"metrics_{_stem}.json"
         if f"{_v}/{_cfg}/{_metrics}" in _done or os.path.exists(os.path.join(_out, _metrics)):
@@ -640,12 +671,10 @@ def _(
             return
         print(f"=== tune {_v} {_cfg}, code {CODE_COMMIT} ===", flush=True)
         _rc = run_resumable(
-            ["python", os.path.join(REPO_ROOT, "scripts", "train.py"), "--data", DATA_DIR, "--variant", _v,
-             "--seed", "42", "--tune", "--lr", str(_lr), "--dropout", str(_do), "--out", _out,
-             *(["--epochs", str(_epochs)] if _epochs else [])],
-            REPO_ROOT, _out, f"{_prefix}/{_v}/{_cfg}", _stem, _token, int(resume_min_ui.value))
+            ["python", os.path.join(REPO_ROOT, "scripts", "train.py"), *_p["args"]],
+            REPO_ROOT, _out, _p["hf_subdir"], _stem, _token, int(resume_min_ui.value))
         tune_status[f"{_v} {_cfg}"] = "xong" if _rc == 0 else f"lỗi (exit {_rc})"
-        push_results(_out, f"{_prefix}/{_v}/{_cfg}", _token)
+        push_results(_out, _p["hf_subdir"], _token)
 
     if tune_mode_ui.value == "Lưới gốc":
         _lrs = [float(_x) for _x in tune_lrs_ui.value.split(",") if _x.strip()]
@@ -666,7 +695,7 @@ def _(
                               allow_patterns=[f"{_prefix}/*/*/metrics_*.json"])
             _runs = {}
             for _root in (os.path.join(_hf, *_prefix.split("/")),
-                          os.path.join(WORK_DIR, "results", "geometry-tune", DATASET)):
+                          os.path.join(WORK_DIR, "results", _mr.results_dir(MODEL, "tune"), DATASET)):
                 for _r in _ts.load_runs(_root) if os.path.isdir(_root) else []:
                     _runs[(_r["variant"], _r["config"]["lr"], _r["config"]["dropout"], _r["epochs"])] = _r
             _choice = _ts.choose(list(_runs.values()))
@@ -686,21 +715,25 @@ def _(
 
 
 @app.cell
-def _(DATASET, REPO_ROOT, RESULTS_REPO, WORK_DIR, hf_token_ui, mo, os, snapshot_download, subprocess, sys,
+def _(DATASET, MODEL, REPO_ROOT, RESULTS_REPO, WORK_DIR, hf_token_ui, mo, os, snapshot_download, subprocess, sys,
       tune_status):
     # Bảng lưới và cấu hình chọn cho mỗi biến thể (scripts/tune_summary.py, kèm luật hội tụ), từ metric trên HF.
     _ = tune_status
     _token = hf_token_ui.value.strip()
     mo.stop(not _token, mo.md("Nhập HF token để xem bảng tune."))
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import model_runs as _mr
+
+    _tune_dir = _mr.results_dir(MODEL, "tune")
     _local = os.path.join(WORK_DIR, "hf_results")
     try:
         snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_local,
-                          allow_patterns=[f"geometry-tune/{DATASET}/*/*/metrics_*.json"])
+                          allow_patterns=[f"{_tune_dir}/{DATASET}/*/*/metrics_*.json"])
     except Exception as _e:
         print(f"Không tải được metric tune: {_e}")
-    _root = os.path.join(_local, "geometry-tune", DATASET)
+    _root = os.path.join(_local, _tune_dir, DATASET)
     mo.stop(not os.path.isdir(_root), mo.md("Chưa có lần chạy tune nào."))
-    _out = os.path.join(WORK_DIR, "results", f"tune_{DATASET}")
+    _out = os.path.join(WORK_DIR, "results", f"tune_{DATASET}" if MODEL == "geometry" else f"tune_{_tune_dir}_{DATASET}")
     _res = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "scripts", "tune_summary.py"), "--root", _root,
                            "--out", _out], text=True, capture_output=True)
     mo.md(open(_out + ".md", encoding="utf-8").read() if _res.returncode == 0
@@ -1053,23 +1086,26 @@ def _(DATASET, REPO_ROOT, RESULTS_REPO, WORK_DIR, e2b_status, hf_token_ui, mo, o
 
 
 @app.cell
-def _(DATASET, REPO_ROOT, mo, os, sys):
+def _(DATASET, MODEL, REPO_ROOT, mo, os, sys):
     # E3 (RESEARCH_PLAN P6.0; docs/superpowers/specs/2026-11-27-e3-official-runs-design.md): chạy chính thức trên test.
     sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
     import e3_cells as e3c
 
-    _cells = list(e3c.CELLS.get(DATASET, ()))
+    _cells = list(e3c.cells(MODEL).get(DATASET, ()))
     _seeds = [str(_s) for _s in e3c.SEEDS.get(DATASET, ())]
     e3_cells_ui = mo.ui.multiselect(options=_cells, value=_cells, label="Ô")
     e3_seeds_ui = mo.ui.multiselect(options=_seeds, value=_seeds, label="Seed")
     e3_btn = mo.ui.run_button(label="▶ Chạy E3")
     mo.vstack([
-        mo.md(f"### E3 `{DATASET}`: chạy chính thức trên test\n\n"
-              "Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `geometry-tune/`, `geometry-e2/` hoặc "
-              "`geometry-e2b/`), đúng ngân sách epoch của lần được chọn. Seed 42 chạy trước với `--expect-valid`: "
+        mo.md(f"### E3 `{DATASET}`, mô hình **{'Feature-TransE' if MODEL == 'feature_transe' else 'GeometryMMKG'}**: "
+              "chạy chính thức trên test\n\n"
+              + ("Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `geometry-tune/`, `geometry-e2/` hoặc "
+                 "`geometry-e2b/`)" if MODEL == "geometry" else
+                 "Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `feature-transe-tune/`)")
+              + ", đúng ngân sách epoch của lần được chọn. Seed 42 chạy trước với `--expect-valid`: "
               "nếu epoch tốt nhất khác lần tune hoặc MRR valid lệch quá 0,0005 thì **không** đánh giá test, ô đó "
               "dừng. Seed 43, 44 chỉ chạy khi seed 42 đã xong. Cấu hình và bảng của ô ghi trong `e3_cell.json`; "
-              "seed sau thấy khác thì dừng. Kết quả: `geometry-e3/<dataset>/<ô>/`; seed đã có test thì bỏ qua, nên "
+              f"seed sau thấy khác thì dừng. Kết quả: `{e3c.e3_root(MODEL)}/<dataset>/<ô>/`; seed đã có test thì bỏ qua, nên "
               "bấm lại sau khi bị ngắt sẽ chạy tiếp phần còn thiếu."),
         mo.hstack([e3_cells_ui, e3_seeds_ui]),
         e3_btn,
@@ -1082,6 +1118,7 @@ def _(
     CODE_COMMIT,
     DATASET,
     DATA_DIR,
+    MODEL,
     REPO_ROOT,
     RESULTS_REPO,
     WORK_DIR,
@@ -1108,10 +1145,14 @@ def _(
     from train import EXPECT_MISMATCH_EXIT as _MISMATCH
 
     _hf = os.path.join(WORK_DIR, "hf_results")
-    snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf, allow_patterns=[
-        f"geometry-tune/{DATASET}/*/*/metrics_*.json", f"geometry-e2/{DATASET}/*/*/*/metrics_*.json",
-        f"geometry-e2b/{DATASET}/*/*/*/metrics_*.json", f"geometry-e3/{DATASET}/*/{e3c.RECORD}",
-        f"geometry-e3/{DATASET}/*/metrics_*.json"])
+    import model_runs as _mr
+
+    _e3_dir = e3c.e3_root(MODEL)
+    _patterns = [f"{_mr.results_dir(MODEL, 'tune')}/{DATASET}/*/*/metrics_*.json"]
+    if MODEL == "geometry":   # E2 / E2b folders only feed the GeometryMMKG box cells
+        _patterns += [f"geometry-e2/{DATASET}/*/*/*/metrics_*.json", f"geometry-e2b/{DATASET}/*/*/*/metrics_*.json"]
+    _patterns += [f"{_e3_dir}/{DATASET}/*/{e3c.RECORD}", f"{_e3_dir}/{DATASET}/*/metrics_*.json"]
+    snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf, allow_patterns=_patterns)
     e3_status = {}
     _seeds = sorted(int(_s) for _s in e3_seeds_ui.value)
     _box = None
@@ -1123,9 +1164,9 @@ def _(
                 return e3c.read_json(_p)
         return None
 
-    for _cell in [_c for _c in e3c.CELLS[DATASET] if _c in e3_cells_ui.value]:
+    for _cell in [_c for _c in e3c.cells(MODEL)[DATASET] if _c in e3_cells_ui.value]:
         try:
-            _r = e3c.resolve(_hf, DATASET, _cell)
+            _r = e3c.resolve(_hf, DATASET, _cell, model=MODEL)
         except ValueError as _e:
             e3_status[_cell] = f"chưa tune xong, bỏ qua ({_e})"
             continue
@@ -1140,7 +1181,7 @@ def _(
         except RuntimeError as _e:
             e3_status[_cell] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
             continue
-        _sub = f"geometry-e3/{DATASET}/{_cell}"
+        _sub = f"{_e3_dir}/{DATASET}/{_cell}"
         _out = os.path.join(WORK_DIR, "results", *_sub.split("/"))
         os.makedirs(_out, exist_ok=True)
         _rec = e3c.cell_record(_r, _spec, _sha, CODE_COMMIT)
@@ -1165,7 +1206,7 @@ def _(
               f"code {CODE_COMMIT} ===", flush=True)
         for _s in _seeds:
             _key = f"{_cell} seed {_s}"
-            _stem = e3c.stem(DATASET, _r["variant"], _r["options_tag"], _s)
+            _stem = e3c.stem(DATASET, _r["variant"], _r["options_tag"], _s, model=MODEL)
             _name = f"metrics_{_stem}.json"
             _state = e3c.seed_state(_metrics_of(_sub, _out, _name))
             if _state == "done":
@@ -1177,7 +1218,7 @@ def _(
                                    f"{_ev['got_epoch']} / {_ev['epoch']})")
                 break
             if _s != 42:
-                _stem42 = e3c.stem(DATASET, _r["variant"], _r["options_tag"], 42)
+                _stem42 = e3c.stem(DATASET, _r["variant"], _r["options_tag"], 42, model=MODEL)
                 if e3c.seed_state(_metrics_of(_sub, _out, f"metrics_{_stem42}.json")) != "done":
                     e3_status[_key] = "chờ seed 42 xong"
                     break
@@ -1205,25 +1246,27 @@ def _(
 
 
 @app.cell
-def _(DATASET, DATA_DIR, REPO_ROOT, RESULTS_REPO, WORK_DIR, e3_status, hf_token_ui, mo, os, snapshot_download, sys):
+def _(DATASET, DATA_DIR, MODEL, REPO_ROOT, RESULTS_REPO, WORK_DIR, e3_status, hf_token_ui, mo, os, snapshot_download, sys):
     # Bảng E3 (scripts/e3_summary.py) của dataset đang chọn: mean ± std qua seed, Δ, bootstrap, phán quyết.
     _ = e3_status
     _token = hf_token_ui.value.strip()
     mo.stop(not _token, mo.md("Nhập HF token để xem bảng E3."))
     sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e3_cells as _e3c
     import e3_summary as _e3s
 
+    _e3_dir = _e3c.e3_root(MODEL)
     _local = os.path.join(WORK_DIR, "hf_results")
     try:
         snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_local,
-                          allow_patterns=[f"geometry-e3/{DATASET}/*/e3_cell.json",
-                                          f"geometry-e3/{DATASET}/*/metrics_*.json",
-                                          f"geometry-e3/{DATASET}/*/ranks_*_test*.csv"])
+                          allow_patterns=[f"{_e3_dir}/{DATASET}/*/e3_cell.json",
+                                          f"{_e3_dir}/{DATASET}/*/metrics_*.json",
+                                          f"{_e3_dir}/{DATASET}/*/ranks_*_test*.csv"])
     except Exception as _e:
         print(f"Không tải được kết quả E3 từ HF: {_e}")
-    _root = os.path.join(_local, "geometry-e3")
+    _root = os.path.join(_local, _e3_dir)
     mo.stop(not os.path.isdir(os.path.join(_root, DATASET)), mo.md("Chưa có lần chạy E3 nào."))
-    _md, _ = _e3s.summarize(_root, os.path.dirname(DATA_DIR), [DATASET])
+    _md, _ = _e3s.summarize(_root, os.path.dirname(DATA_DIR), [DATASET], model=MODEL)
     mo.md(_md)
     return
 

@@ -14,6 +14,8 @@ Provenance: written by a collaborator; the six FB15k-237-IMG v0 runs of 19/11/20
   are 0, i.e. one constant like the other missing-image inputs), concatenated to the input: the same depth
   information as GeometryMMKG. With depth_stats_dim = 0 (knowledge graphs, and every run of 19/11) the model is the
   original one, parameter for parameter.
+- 28/11/2026 (decision): `use_depth=False` with depth_stats_dim = 9 (variant depth_stats_only) reads the depth
+  statistics without the depth vector: text + RGB + statistics. Nothing else changes.
 """
 import torch
 from torch import nn
@@ -28,8 +30,8 @@ class FeatureTransE(nn.Module):
         super().__init__()
         if min(num_relations, feature_dim, embed_dim, hidden_dim) < 1:
             raise ValueError("Relation count and all dimensions must be positive")
-        if depth_stats_dim < 0 or (depth_stats_dim and not use_depth):
-            raise ValueError("depth statistics are depth information: only the depth variant takes them")
+        if depth_stats_dim < 0:
+            raise ValueError("depth_stats_dim must be >= 0")
         self.embed_dim = embed_dim
         self.use_depth = use_depth
         self.depth_stats_dim = depth_stats_dim

@@ -11,6 +11,12 @@ official test runs, everything the notebook cell "E3" needs that has no user int
 * table_digest(): sha256 of the tensors of a table (not of the file: box_geometry.pt also stores a `source` that
   depends on the machine).
 * train_args(), stem(), seed_state(): the train.py command of one seed, its file stem, and whether it is done.
+
+The Feature-TransE baseline (docs/superpowers/specs/2026-11-28-baseline-dstat-design.md 5.3) goes through the same
+functions with model="feature_transe" (FT_CELLS, folders feature-transe-tune / feature-transe-e3, stems from
+train.run_stem, `--model feature_transe` in the train.py arguments). The default model="geometry" leaves every
+GeometryMMKG name, folder, command and e3_cell.json key exactly as before; only a Feature-TransE record carries
+"model".
 """
 import hashlib
 import json
@@ -21,6 +27,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tune_summary as ts  # noqa: E402
+from model_runs import predicted_options_tag  # noqa: E402,F401  (re-export; moved to model_runs)
 
 MMKG_CELLS = ("no_depth", "fixed")
 VRD_CELLS = ("no_depth", "depth_stats_only", "depth_map_only", "fixed", "box", "box_grid9", "boxnorm")
@@ -32,6 +39,15 @@ CELLS = {
     "Spatial-VRD-Trans": VRD_CELLS,
     "Spatial-VG": ("no_depth", "fixed", "depth_stats_only"),
 }
+FT_MMKG_CELLS = ("no_depth", "depth")
+FT_CELLS = {
+    "FB15k-237-IMG": FT_MMKG_CELLS,
+    "FB15K-237-ind": FT_MMKG_CELLS,
+    "MKG-Y": FT_MMKG_CELLS,
+    "Spatial-VRD": ("no_depth", "depth", "depth_stats_only"),
+    "Spatial-VRD-Trans": ("no_depth", "depth", "depth_stats_only"),
+    "Spatial-VG": ("no_depth", "depth", "depth_stats_only"),
+}
 SEEDS = {ds: (42,) if ds in ("MKG-Y", "Spatial-VG") else (42, 43, 44) for ds in CELLS}
 BOX_CELLS = ("box", "box_grid9")
 BOXNORM_CELL = "boxnorm"
@@ -39,12 +55,26 @@ TABLE_VARIANT = "depth_stats_only"   # the model of the box and boxnorm cells (E
 RECORD = "e3_cell.json"
 
 
+def cells(model="geometry"):
+    """The cells of every dataset for a model."""
+    return FT_CELLS if model == "feature_transe" else CELLS
+
+
+def e3_root(model="geometry"):
+    """Folder of the official runs under results/ (geometry-e3, feature-transe-e3)."""
+    import model_runs
+    return model_runs.results_dir(model, "e3")
+
+
 def cell_variant(cell):
     return TABLE_VARIANT if cell in BOX_CELLS or cell == BOXNORM_CELL else cell
 
 
-def source_dir(dataset, cell):
+def source_dir(dataset, cell, model="geometry"):
     """Repo-relative folder that tune_summary.load_runs reads for this cell (<root>/<variant>/<config>/metrics)."""
+    if model == "feature_transe":
+        import model_runs
+        return f"{model_runs.results_dir(model, 'tune')}/{dataset}"
     if cell in BOX_CELLS:
         return f"geometry-e2/{dataset}/{cell}"
     if cell == BOXNORM_CELL:
@@ -52,10 +82,10 @@ def source_dir(dataset, cell):
     return f"geometry-tune/{dataset}"
 
 
-def resolve(results_dir, dataset, cell):
+def resolve(results_dir, dataset, cell, model="geometry"):
     """Configuration of one cell from a local copy of the results repo (results_dir/<source_dir>/...)."""
     variant = cell_variant(cell)
-    src = source_dir(dataset, cell)
+    src = source_dir(dataset, cell, model)
     root = os.path.join(results_dir, *src.split("/"))
     runs = ts.load_runs(root) if os.path.isdir(root) else []
     c = ts.choose(runs).get(variant)
@@ -67,7 +97,7 @@ def resolve(results_dir, dataset, cell):
     if not c["final"]:
         raise ValueError(f"{dataset} {cell}: the tune choice is not final ({c['action']}; edge points "
                          f"{c['edge_points']})")
-    return {
+    resolved = {
         "dataset": dataset, "cell": cell, "variant": variant, "lr": c["config"]["lr"],
         "dropout": c["config"]["dropout"], "epochs": c["epochs"], "source_dir": src,
         "source_file": c["file"].replace(os.sep, "/"), "tune_code_commit": c["code_commit"],
@@ -75,6 +105,9 @@ def resolve(results_dir, dataset, cell):
         "expected": {"valid_mrr": c["valid_mrr"], "best_epoch": c["best_epoch"]},
         "lower_bound": bool(c["late_best_epoch"]),
     }
+    if model == "feature_transe":
+        resolved["model"] = model
+    return resolved
 
 
 def table_digest(path, keys):
@@ -106,29 +139,23 @@ def check_cell_record(existing, new):
                          + ", ".join(f"{k} ({existing.get(k)!r} -> {new.get(k)!r})" for k in diff))
 
 
-def stem(dataset, variant, options_tag, seed):
-    return f"geometry_{dataset}_{variant}_{options_tag}_seed{seed}"
+def stem(dataset, variant, options_tag, seed, model="geometry"):
+    import train
+    return train.run_stem(model, dataset, variant, options_tag, seed)
 
 
 def train_args(resolved, data_dir, seed, out, depth_stats_spec=None):
     """train.py arguments of one official seed; seed 42 carries the --expect-valid gate (exact float repr)."""
     a = ["--data", data_dir, "--variant", resolved["variant"], "--seed", str(seed), "--lr", repr(resolved["lr"]),
          "--dropout", repr(resolved["dropout"]), "--epochs", str(resolved["epochs"]), "--out", out]
+    if resolved.get("model") == "feature_transe":
+        a += ["--model", "feature_transe"]
     if depth_stats_spec:
         a += ["--depth-stats", depth_stats_spec]
     if seed == 42:
         e = resolved["expected"]
         a += ["--expect-valid", f"{e['valid_mrr']!r}:{e['best_epoch']}"]
     return a
-
-
-def predicted_options_tag(args_list):
-    """The options tag (file / stem tag) train.py will give a run started with args_list."""
-    import train
-    a = train.parse_args(args_list)
-    dataset = os.path.basename(os.path.normpath(a.data))
-    a.depth_stats = train.resolve_depth_stats(a.depth_stats, a.data, dataset)
-    return train.options_tag(a)
 
 
 def seed_state(metrics):

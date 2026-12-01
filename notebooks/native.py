@@ -6,6 +6,7 @@ app = marimo.App(width="medium")
 
 @app.cell
 def _():
+    import json
     import os
     import sys
     import shutil
@@ -16,7 +17,7 @@ def _():
 
     mo.md(
         """
-        # NativE trên dữ liệu v0: Control / +D mean / +D concat (Molab)
+        # NativE trên dữ liệu v0: Control / +D mean / +Dstat (Molab)
         RESEARCH_PLAN.md mục 3.2 và P3.0c. NativE chạy **nguyên bản** (`run_adv_wgan_gp.py`, model `AdvRelRotatE`,
         tự lấy số chiều đặc trưng từ dữ liệu). Depth chỉ vào ở **tầng dữ liệu**, qua ô ảnh có sẵn:
 
@@ -24,7 +25,7 @@ def _():
         |---|---|---|
         | `control` = NativE | `ent_rgb_emb.pt` (768) | `ent_text_emb.pt` |
         | `dmean` = NativE+D(mean) | `ent_rgb_depth_mean_emb.pt` (768) | như trên |
-        | `dconcat` = NativE+D(concat) | `ent_rgb_depth_concat_emb.pt` (1536) | như trên |
+        | `dstat` = NativE+Dstat | `ent_rgb_dstat_emb.pt` (777), dựng và kiểm tra ngay trong notebook, chỉ Spatial-VRD-Trans | như trên |
 
         Thực thể thiếu ảnh mang một vector hằng (P0.7). Giao thức (mục 4): chọn checkpoint theo MRR valid,
         test một lần, ghi rank từng bộ ba cho `scripts/compute_metrics.py`. Diff của NativE so với mã gốc:
@@ -35,7 +36,7 @@ def _():
         thì được bỏ qua, nên session tắt giữa chừng thì chỉ cần bấm lại.
         """
     )
-    return HfApi, mo, os, shutil, snapshot_download, subprocess, sys, torch
+    return HfApi, json, mo, os, shutil, snapshot_download, subprocess, sys, torch
 
 
 @app.cell
@@ -53,11 +54,12 @@ def _(mo):
     SCENARIOS = {  # tag -> bảng đặc trưng cho ô ảnh
         "control": "ent_rgb_emb.pt",
         "dmean": "ent_rgb_depth_mean_emb.pt",
-        "dconcat": "ent_rgb_depth_concat_emb.pt",
     }
+    RECORD_FILE = "dstat_table.json"  # bản ghi bảng dstat (= native_dstat.RECORD_FILE)
+    DSTAT_DATASETS = ("Spatial-VRD-Trans",)  # dataset có kịch bản dstat (bảng dựng từ ent_depth_stats.pt)
     dataset_ui = mo.ui.dropdown(options=list(DATASETS), value="FB15k-237-IMG", label="Dataset")
     dataset_ui
-    return DATASETS, DATA_REVISION, RESULTS_REPO, SCENARIOS, dataset_ui
+    return DATASETS, DATA_REVISION, DSTAT_DATASETS, RECORD_FILE, RESULTS_REPO, SCENARIOS, dataset_ui
 
 
 @app.cell
@@ -100,14 +102,19 @@ def _(os, shutil, subprocess):
 def _(
     DATASETS,
     DATA_REVISION,
+    DSTAT_DATASETS,
     NATIVE_DIR,
+    RECORD_FILE,
+    REPO_ROOT,
     SCENARIOS,
     WORK_DIR,
     dataset_ui,
+    json,
     mo,
     os,
     shutil,
     snapshot_download,
+    sys,
     torch,
 ):
     # Dữ liệu của dataset đang chọn: tải từ HF (tag v0), dựng benchmarks/ và embeddings/ cho NativE.
@@ -115,10 +122,12 @@ def _(
     _repo, SETTING, PLANNED_SEEDS = DATASETS[DATASET]
     DATA_DIR = os.path.join(WORK_DIR, "data", DATASET)
     _openke = ["entity2id.txt", "relation2id.txt", "train2id.txt", "valid2id.txt", "test2id.txt"]
+    _has_dstat = DATASET in DSTAT_DATASETS
     snapshot_download(
         repo_id=_repo, repo_type="dataset", revision=DATA_REVISION, local_dir=DATA_DIR,
         allow_patterns=_openke + list(SCENARIOS.values()) + [
-            "ent_text_emb.pt", "ent_img_mask.pt", "ent_fill.pt", "relation_category.tsv", "feature_stats.json"],
+            "ent_text_emb.pt", "ent_img_mask.pt", "ent_fill.pt", "relation_category.tsv", "feature_stats.json"]
+        + (["ent_depth_stats.pt"] if _has_dstat else []),
     )
 
     # Kiểm tra bảng đặc trưng: đúng số thực thể, hữu hạn; dòng thiếu ảnh = vector hằng (P0.7)
@@ -130,7 +139,6 @@ def _(
     _const = {
         "control": _fill["rgb"],
         "dmean": (_fill["rgb"] + _fill["depth"]) / 2,
-        "dconcat": torch.cat([_fill["rgb"], _fill["depth"]]),
     }
     _rows = []
     for _tag, _fn in list(SCENARIOS.items()) + [("text", "ent_text_emb.pt")]:
@@ -155,8 +163,31 @@ def _(
             os.remove(dst)
         os.symlink(src, dst)
 
+    # +Dstat: dựng bảng RGB + 9 thống kê depth, kiểm tra theo EXPECTED; hỏng thì chỉ bỏ dstat (control, dmean vẫn chạy).
+    _scenarios = dict(SCENARIOS)
+    _dstat_msg = ""
+    if _has_dstat:
+        _scripts = os.path.join(REPO_ROOT, "scripts")
+        if _scripts not in sys.path:
+            sys.path.insert(0, _scripts)
+        import native_dstat as _nd
+        try:
+            assert RECORD_FILE == _nd.RECORD_FILE
+            _table, _info = _nd.build_dstat_table(DATA_DIR)
+            _record = _nd.check_dstat_table(_table, _info, DATA_DIR, _nd.EXPECTED[DATASET])
+            torch.save(_table, os.path.join(DATA_DIR, _nd.DSTAT_FILE))
+            with open(os.path.join(DATA_DIR, RECORD_FILE), "w", encoding="utf-8") as _f:
+                json.dump(_record, _f, indent=2)
+            _scenarios["dstat"] = _nd.DSTAT_FILE
+            _rows.append(f"| `{_nd.DSTAT_FILE}` | {tuple(_table.shape)} |")
+            _dstat_msg = "\n\n✅ Bảng `dstat` đã dựng và qua mọi kiểm tra."
+            del _table
+        except Exception as _e:
+            _dstat_msg = (f"\n\n⚠ **`dstat` bị tắt** vì kiểm tra bảng thất bại (control, dmean vẫn chạy):"
+                          f"\n\n```\n{_e}\n```")
+
     RUN_NAMES = {}
-    for _tag, _fn in SCENARIOS.items():
+    for _tag, _fn in _scenarios.items():
         _run = f"{DATASET}__{_tag}"
         _link(_bench, os.path.join(NATIVE_DIR, "benchmarks", _run))
         _link(os.path.join(DATA_DIR, _fn), os.path.join(NATIVE_DIR, "embeddings", f"{_run}-visual.pth"))
@@ -171,6 +202,7 @@ def _(
         "| Bảng | Kích thước |",
         "|---|---|",
         *_rows,
+        _dstat_msg,
     ]))
     return DATASET, DATA_DIR, N_ENT, PLANNED_SEEDS, RUN_NAMES, SETTING
 
@@ -260,11 +292,11 @@ def _(HfApi, RESULTS_REPO, os, subprocess, sys):
 
 
 @app.cell
-def _(PLANNED_SEEDS, SCENARIOS, mo):
+def _(PLANNED_SEEDS, RUN_NAMES, mo):
     # Mặc định = config gốc của NativE cho MKG-Y / MKG-W (baselines/NativE/scripts/run_mkgy.sh).
     # Tuning cùng ngân sách cho mọi model là tiêu chí 5 của P3.0 (làm sau).
     seed_ui = mo.ui.dropdown(options=["42", "43", "44"], value="42", label="Seed")
-    scen_ui = mo.ui.multiselect(options=list(SCENARIOS), value=list(SCENARIOS), label="Kịch bản")
+    scen_ui = mo.ui.multiselect(options=list(RUN_NAMES), value=list(RUN_NAMES), label="Kịch bản")
     epochs_ui = mo.ui.number(start=10, stop=5000, step=10, value=1000, label="Epochs")
     dim_ui = mo.ui.number(start=50, stop=1000, step=50, value=250, label="Dim")
     margin_ui = mo.ui.number(start=1, stop=24, step=1, value=4, label="Margin")
@@ -280,7 +312,7 @@ def _(PLANNED_SEEDS, SCENARIOS, mo):
     train_btn = mo.ui.run_button(label="▶ Train các kịch bản đã chọn")
     mo.vstack([
         mo.md(f"Kế hoạch cho dataset này: **{PLANNED_SEEDS} seed**. Mỗi lần bấm chạy một seed; đổi tham số "
-              "**không** tự chạy lại training. Dùng cùng tham số cho cả 3 kịch bản (Δdepth so trong cùng config).\n\n"
+              "**không** tự chạy lại training. Dùng cùng tham số cho mọi kịch bản (Δdepth so trong cùng config).\n\n"
               "**Session Molab tự tắt sau 12 giờ** và kịch bản đang chạy dở bị mất (NativE không chạy tiếp "
               "từ giữa chừng). Mỗi kịch bản trên FB15k-237-IMG mất khoảng 7,7 giờ (khoảng 0,1 giây/bước, bước = "
               "số bộ ba train / batch), nên với FB15k-237 chỉ chọn **một kịch bản mỗi session**. Chạy song song "
@@ -314,13 +346,16 @@ def _(PLANNED_SEEDS, SCENARIOS, mo):
 def _(
     CODE_COMMIT,
     DATASET,
+    DATA_DIR,
     NATIVE_DIR,
+    RECORD_FILE,
     RUN_NAMES,
     WORK_DIR,
     batch_ui,
     dim_ui,
     epochs_ui,
     hf_token_ui,
+    json,
     lr_ui,
     lrg_ui,
     margin_ui,
@@ -379,6 +414,17 @@ def _(
             f"-valid_max={int(valid_max_ui.value)}",
             f"-rank_file={os.path.join(RESULTS_DIR, _rank)}",
         ]
+        if _tag == "dstat" and RECORD_FILE not in _done_remote and not os.path.exists(os.path.join(RESULTS_DIR, RECORD_FILE)):
+            # bản ghi bảng chỉ đi cùng lần chạy dstat đầu tiên; bản đã có trên HF hay đã có ở máy thì không ghi đè
+            shutil.copyfile(os.path.join(DATA_DIR, RECORD_FILE), os.path.join(RESULTS_DIR, RECORD_FILE))
+        elif _tag == "dstat":
+            _local = os.path.join(RESULTS_DIR, RECORD_FILE)
+            if RECORD_FILE in _done_remote and os.path.exists(_local):
+                with open(_local, encoding="utf-8") as _f1, open(os.path.join(DATA_DIR, RECORD_FILE), encoding="utf-8") as _f2:
+                    _same = json.load(_f1).get("sha256") == json.load(_f2).get("sha256")
+                print(f"{RECORD_FILE}: giữ bản đã có (sha256 của bảng lần này {'khớp' if _same else 'KHÁC'} bản đó)")
+            else:
+                print(f"{RECORD_FILE}: giữ bản đã có")
         _jobs[_tag] = (_stem, _ckpt, _cmd)
 
     def _finish(tag, rc):
@@ -388,7 +434,10 @@ def _(
             shutil.copy2(_ckpt, os.path.join(RESULTS_DIR, os.path.basename(_ckpt)))
         train_status[tag] = "xong" if rc == 0 else f"lỗi (exit {rc})"
         print(f"=== {tag}: {train_status[tag]} ===", flush=True)
-        push_results(RESULTS_DIR, _subdir, _token, patterns=[f"*{_stem}*"])
+        # dstat: đẩy kèm bản ghi bảng dstat_table.json chỉ khi HF chưa có (lần dstat đầu tiên, không ghi đè)
+        _with_record = tag == "dstat" and RECORD_FILE not in _done_remote and os.path.exists(os.path.join(RESULTS_DIR, RECORD_FILE))
+        push_results(RESULTS_DIR, _subdir, _token,
+                     patterns=[f"*{_stem}*", RECORD_FILE] if _with_record else [f"*{_stem}*"])
 
     _mode = "song song" if parallel_ui.value else "lần lượt"
     print(f"=== seed {_seed}, code {CODE_COMMIT}, {_mode}: {', '.join(_jobs) or 'không còn gì để chạy'} ===",
@@ -409,7 +458,7 @@ def _(DATASET, DATA_DIR, REPO_ROOT, RESULTS_DIR, mo, os, seed_ui, subprocess, sy
     _ = train_status
     _seed = int(seed_ui.value)
     _ranks = []
-    for _tag in ("control", "dmean", "dconcat"):
+    for _tag in ("control", "dmean", "dstat"):
         _p = os.path.join(RESULTS_DIR, f"ranks_native_{DATASET}_{_tag}_seed{_seed}_test.csv")
         if os.path.exists(_p):
             _ranks.append(f"{_tag}={_p}")

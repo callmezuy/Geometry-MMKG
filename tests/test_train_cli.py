@@ -49,6 +49,21 @@ def test_tags():
     assert train.options_tag(a) == "inorm-ddrop0.3-tproj"
 
 
+def test_run_stem():
+    assert (
+        train.run_stem("feature_transe", "Spatial-VRD", "no_depth", "base", 42)
+        == "feature-transe_Spatial-VRD_no_depth_seed42"
+    )
+    assert (
+        train.run_stem("feature_transe", "Spatial-VRD", "depth", "dstat", 43, "lr0.001-do0.1")
+        == "feature-transe_Spatial-VRD_depth_dstat_lr0.001-do0.1_seed43"
+    )
+    assert (
+        train.run_stem("geometry", "Spatial-VRD", "fixed", "inorm-ddrop0.3-tproj-dstat", 43)
+        == "geometry_Spatial-VRD_fixed_inorm-ddrop0.3-tproj-dstat_seed43"
+    )
+
+
 def test_budget_and_tune_names():
     assert train.EPOCH_BUDGET["MKG-Y"] == (1000, 50) and train.EPOCH_BUDGET["FB15k-237-IMG"] == (200, 10)
     a = train.parse_args(["--data", "x", "--tune", "--lr", "3e-4", "--dropout", "0.3"])

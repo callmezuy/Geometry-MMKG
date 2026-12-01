@@ -90,8 +90,16 @@ Kết quả kỳ vọng: Δdepth ≈ 0 ở hàng MMKG và Δdepth > 0 ở hàng 
    VRD-Trans và Spatial-VG** (P3.1).
 3. Không chạy +Dstat cho SNAG, MoMoK (khoảng 60–180 giờ GPU), và không chạy ở ô inductive cho baseline có embedding ID (C1: mô
    hình đã thất bại ở đó, Δ không có nghĩa). MKGformer và CMR đọc ảnh thô, không cấp được ở tầng dữ liệu.
-4. **Luật đọc (đặt trước):** +Dstat − Control "có" theo luật E3 → C3 có thêm một họ mô hình. "Bằng" → không bác bỏ C3 (có thể do
-   cách cấp ở tầng dữ liệu, 9 số cạnh 768 chiều), báo nguyên trạng.
+4. **Luật đọc (đặt trước, người dùng duyệt 28/11/2026, trước mọi lần chạy):** phán quyết từng cặp trên từng bộ theo luật E3
+   (`e3_summary.verdict`: ngưỡng 0,003, mọi seed cùng dấu, khoảng tin cậy bootstrap của từng seed không chứa 0; 1 seed: |Δ| > 0,003
+   và khoảng tin cậy không chứa 0). Kết luận chỉ xét **Spatial-VRD và Spatial-VRD-Trans** (3 seed); Spatial-VG (1 seed) chỉ báo
+   phán quyết, như `read_c3` của GeometryMMKG.
+   - **+Dstat − Control (`depth_stats_only` − `no_depth`):** hai bộ đều "có" → C3 có thêm Feature-TransE. Có bộ nào "có (âm)" → 9 số
+     làm Feature-TransE kém đi; bài ghi C3 chỉ cho GeometryMMKG, báo nguyên trạng. Còn lại ("bằng", "không rõ", một bộ "có" một bộ
+     không) → không bác bỏ C3, báo nguyên trạng (lý do khả dĩ: cách cấp ở tầng dữ liệu, 9 số cạnh 768 chiều).
+   - **Vector depth khi đã có 9 số (`depth` − `depth_stats_only`):** hai bộ đều "có" → bài ghi vector depth giúp Feature-TransE; vế
+     "vector depth không giúp" của C3 không mở rộng sang họ này. Còn lại → vế đó không bị bác bỏ.
+   - **NativE +Dstat** (khi chạy): cùng luật cho cặp `dstat` − `control`, chỉ trên Spatial-VRD-Trans, nên một bộ "có" là đủ cho nhánh "có".
 
 **Mức 2 (chỉ làm nếu còn GPU; 1 seed):** AdaMF-MAT (COLING 2024; sinh vector đối kháng cho modality thiếu), IKRL và TBKGC (đã có sẵn trong `baselines/NativE/mmkgc/module/model/`), BLP-TransE (mốc chỉ dùng text cho FB15K-237-ind). MyGO lên mức 2 nếu code tách token đã được phát hành.
 
@@ -745,7 +753,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
 | 4 | Cùng feature (`ent_*_emb.pt`, 768 chiều) cho mọi model; ghi rõ là không dùng feature gốc của baseline | [x] dữ liệu; [ ] ghi trong bài |
 | 5 | Tuning siêu tham số với **cùng ngân sách** trên valid cho mọi model, kể cả GeometryMMKG; xuất phát từ config gốc của tác giả | [ ] |
 | 6 | 3 seed cho các ô chính, báo mean ± std; Δ kèm khoảng tin cậy bootstrap | [ ] |
-| 7 | Đặt tên phân biệt: `NativE` (gốc) / `NativE+D(mean)` / `NativE+Dstat` (depth đưa vào ô ảnh ở tầng dữ liệu); tương tự cho SNAG, MoMoK. `+D(concat)` bỏ từ 28/11/2026 (mục 3.2), chỉ còn ở các lần đã chạy | [ ] |
+| 7 | Đặt tên phân biệt: `NativE` (gốc) / `NativE+D(mean)` / `NativE+Dstat` (depth đưa vào ô ảnh ở tầng dữ liệu); tương tự cho SNAG, MoMoK. `+D(concat)` bỏ từ 28/11/2026 (mục 3.2), chỉ còn ở các lần đã chạy. Feature-TransE có bốn tên: `Feature-TransE` (`no_depth`) / `+D` (vector depth, không 9 số) / `+D+Dstat` (vector depth và 9 số) / `+Dstat` (`depth_stats_only`); không gọi `depth` là `fixed`. Trên MMKG (FB15k-237-IMG, MKG-Y, FB15K-237-ind) `depth` = [text; RGB; depth] không có 9 số, tức `+D`. Trên MMSG `depth` = `+D+Dstat`, ô `+D` để trống; bảng MMSG xếp 2 × 2 theo đầu vào (hàng: có / không vector depth; cột: có / không 9 số), kèm chú thích: Feature-TransE nối đặc trưng rồi đưa qua MLP, không có bước gộp; ô +D+Dstat nhận cùng đầu vào với `fixed` nhưng không cùng cơ chế | [ ] |
 
 **Luật bằng điểm (27/11/2026).** Rank = 1 + số ứng viên điểm cao hơn + ½ số ứng viên bằng điểm (đáp án không tính; các đáp án đúng khác đã lọc ra). Đây là rank kỳ vọng khi xếp ngẫu nhiên các ứng viên bằng điểm ("realistic rank", Berrendorf và cs. 2020; Sun và cs., ACL 2020 chỉ ra luật chỉ đếm ứng viên cao hơn làm phồng số của mô hình cho nhiều điểm bằng nhau). Với điểm liên tục thì gần như không có bằng điểm, và luật này cho đúng số của luật cũ (1 + số cao hơn).
 - Lý do đổi: CMR + kNN trên Spatial-VRD chọn λ = 1, tức điểm chỉ còn từ bộ nhớ kNN. Mỗi câu hỏi chỉ khoảng 32 thực thể có điểm khác 0, hơn 93 nghìn thực thể còn lại bằng 0. Luật cũ xếp đáp án ngoài nhóm kNN ở khoảng hạng 30 thay vì khoảng 47 nghìn (rank lớn nhất trong file test là 33, MR 23,1), làm MRR test phồng lên 0,194 so với 0,158 theo thứ tự sắp xếp của chính code CMR (P3.7).
@@ -776,21 +784,26 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
 - [x] **P3.0d Mã gốc cho NativE và SNAG** (18/11/2026).
   - NativE: `AdvRelRotatEDB15K.py` giống từng byte với `zjukg/NativE` commit `c72291c` (giữ pooling gắn cứng VGG 4096, chỉ dùng cho P3.0b). Dữ liệu của mình dùng `AdvRelRotatE` (`run_adv_wgan_gp.py`, script gốc `run_mkgy.sh`), vốn tự lấy số chiều từ dữ liệu. Không dùng đường 4-modality (`AdvRelRotatEKuai16K` bắt buộc đủ ảnh, text, audio, video).
   - SNAG: repo GitHub `zjukg/SNAG` không chứa code MKGC; mã gốc là file zip "Dataset and Code" trên Google Drive (`1jIYo7JWXNNi7LZqBIsl103FL8tHcoW-q`, sha256 trong PROVENANCE). `AdvMixRotatE.py` giống từng byte với bản đó. Cờ gốc `use_pool`: khi `use_pool=1` và tên dataset không chứa "MKG", nó pooling cứng theo VGG 4096 chiều, nên dùng `-use_pool 0` cho FB15k-237-IMG và VRD.
-  - `notebooks/native.py`: một notebook cho cả 5 dataset (tải `v0` từ HF), ba kịch bản `control` / `dmean` / `dconcat`. Mỗi kịch bản là một `-dataset` riêng, symlink tới cùng benchmark và tới bảng đặc trưng tương ứng. Cell setup kiểm tra bảng đặc trưng (đúng số thực thể, hữu hạn, dòng thiếu ảnh đúng là vector hằng). Tham số mặc định = `run_mkgy.sh` (dim 250, margin 4, batch 1024, neg 128, lr 1e-4, 1000 epoch), đánh giá valid mỗi 50 epoch. Kịch bản đã có rank CSV trên repo kết quả thì bỏ qua. **Chưa chạy trên Molab.**
+  - `notebooks/native.py`: một notebook cho cả 5 dataset (tải `v0` từ HF), ba kịch bản `control` / `dmean` / `dstat` (`dstat` chỉ trên Spatial-VRD-Trans: bảng RGB nối 9 số độ sâu, do `scripts/native_dstat.py` dựng và kiểm trong notebook; `dconcat` đã xoá từ 28/11/2026, mục 3.2). Mỗi kịch bản là một `-dataset` riêng, symlink tới cùng benchmark và tới bảng đặc trưng tương ứng. Cell setup kiểm tra bảng đặc trưng (đúng số thực thể, hữu hạn, dòng thiếu ảnh đúng là vector hằng). Tham số mặc định = `run_mkgy.sh` (dim 250, margin 4, batch 1024, neg 128, lr 1e-4, 1000 epoch), đánh giá valid mỗi 50 epoch. Kịch bản đã có rank CSV trên repo kết quả thì bỏ qua. **Chưa chạy trên Molab.**
   - `scripts/prepare_snag_data.py`: dữ liệu cho SNAG dưới tên dataset riêng (ví dụ `MKG-Y-v0`), không dùng tên của tác giả; ghi `benchmarks/<tên>/` (kèm `type_constrain.txt` theo logic `n-n.py` của tác giả, thử trên split MKG-Y của tác giả ra đúng file của họ), embedding `<tên>-{visual,textual}.pth`, và gộp khoá vào `missing.json` (giữ khoá của tác giả). Code gốc đọc `missing.json` khi tên dataset chứa "MKG" và điền `mean + std·randn` vào các dòng có trong danh sách. Trên MKG-Y: **visual** = 519 thực thể không có ảnh (đều nằm trong 756 thực thể thiếu ảnh của tác giả); **textual** = 2.684 thực thể không có mô tả, **trùng khớp danh sách của tác giả** (`entity2id` giống hệt). Như vậy SNAG thay text-tên của 2.684 thực thể này bằng nhiễu, đúng như code gốc làm với dữ liệu của tác giả, trong khi các model khác vẫn thấy text-tên.
 - [ ] **P3.1** Feature-TransE (2-modal và 3-modal).
   - **Code (25/11/2026):** `core/models/feature_transe.py`, do một cộng tác viên viết. Bản dùng cho 6 lần chạy ngày 19/11/2026 có sha256 `2b200bc2…`, đã đối chiếu với `config.json` của các lần chạy. Kiến trúc: nối [text; RGB] (bản `depth`: [text; RGB; depth]) → Linear → ReLU → Dropout → Linear → chuẩn hoá L2 về độ dài 1 → điểm TransE L1. Không có embedding theo ID, cổng hay vector học được cho thực thể thiếu ảnh. Thực thể thiếu ảnh đọc vector hằng (mục 3.2, quy tắc 1). Số tham số trên FB15k-237-IMG: 1.953.024 / 2.542.848.
   - Sửa duy nhất: `forward_fusion` nhận và bỏ qua `geo` (từ P2.9, `in_batch_loss` truyền tham số này cho mọi mô hình; thiếu nó thì code gốc lỗi). Phép tính không đổi.
-  - Chạy qua `scripts/train.py --model feature_transe --variant {no_depth,depth}`: cùng loss, cách lấy mẫu âm, chọn checkpoint, ngân sách epoch, `--tune`, chạy tiếp khi bị ngắt và `tune_summary.py` với GeometryMMKG; thư mục `results/feature-transe{,-tune,-dev}/`. Các tuỳ chọn của GeometryMMKG bị tắt cho mô hình này. Script huấn luyện riêng của cộng tác viên không đưa vào repo. Kiểm tra: `tests/test_feature_transe.py` (số tham số, bỏ qua `geo` và mặt nạ, CLI, chạy trọn trên dữ liệu nhỏ, từ chối bảng có dòng thiếu ảnh khác vector hằng).
+  - Chạy qua `scripts/train.py --model feature_transe --variant {no_depth,depth,depth_stats_only}` (`depth_stats_only` chỉ trên ba bộ MMSG): cùng loss, cách lấy mẫu âm, chọn checkpoint, ngân sách epoch, `--tune`, chạy tiếp khi bị ngắt và `tune_summary.py` với GeometryMMKG; thư mục `results/feature-transe{,-tune,-dev}/`. Các tuỳ chọn của GeometryMMKG bị tắt cho mô hình này. Script huấn luyện riêng của cộng tác viên không đưa vào repo. Kiểm tra: `tests/test_feature_transe.py` (số tham số, bỏ qua `geo` và mặt nạ, CLI, chạy trọn trên dữ liệu nhỏ, từ chối bảng có dòng thiếu ảnh khác vector hằng).
   - **Kết quả của cộng tác viên (19/11/2026, ngoài giao thức tune):** FB15k-237-IMG, 100 epoch, batch 512, lr 1e-4, dropout 0,1; test MRR `no_depth` 0,2825 / 0,2842 / 0,2846 (seed 42 / 43 / 44, trung bình 0,2838), `depth` 0,2801 / 0,2811 / 0,2818 (0,2810). Δdepth −0,0028 [−0,0041; −0,0015]. Chỉ là một điểm lưới với batch khác quy trình chung, nên chỉ dùng tham khảo.
   - **Số độ sâu theo vùng (quyết định 25/11/2026):** trên 3 bộ scene graph, bản `depth` nối thêm 9 số độ sâu (`ent_depth_stats.pt`, chuẩn hoá theo thực thể train có ảnh; thực thể thiếu ảnh nhận 0, tức một hằng số) vào đầu vào, để nhận đúng thông tin depth như GeometryMMKG (`--depth-stats auto`; tag `dstat` trong tên). Trên FB15k / MKG-Y mô hình giữ nguyên từng tham số như bản của cộng tác viên. Kiểm tra trong `tests/test_feature_transe.py`.
   - **Kiểm tra bản đưa vào (25/11/2026, Molab, code `2f12eab`):** chạy lại đúng config của cộng tác viên (FB15k-237-IMG, `no_depth`, seed 42, batch 512, 100 epoch) qua `train.py --model feature_transe`. MRR valid trùng tới 6 chữ số ở cả 10 lần đánh giá, cùng epoch tốt nhất 40 (0,289223); test MRR 0,2825 · MR 180,6 · H@1 0,2004 · H@3 0,3047 · H@10 0,4480, giống hệt lần chạy cũ. Loss in ra lệch ở chữ số thứ tư chỉ do cách lấy trung bình (theo batch / theo bộ ba). 7,6 giây/epoch.
-  - **Biến thể `depth_stats_only` trên 3 bộ MMSG (quyết định 28/11/2026, mục 3.2):** `[text; RGB; 9 số độ sâu]`, không vector
-    depth, để tách vector depth và `depth_stats` như C3. Bản `depth` hiện có (`[text; RGB; depth; 9 số]`) ứng với `fixed`.
-    Kiến trúc giữ nguyên (nối đầu vào → MLP), chỉ đổi đầu vào; code hiện chặn số độ sâu khi không có vector depth (`ValueError`
-    trong `FeatureTransE.__init__`), nên cần nới chỗ này và thêm biến thể vào `train.py`, kèm test. Tune đủ trên Spatial-VRD,
-    VRD-Trans (3 seed) và Spatial-VG (1 seed). Thêm khoảng 7–9 giờ GPU (khoảng 0,13 giờ mỗi lần trên hai bộ VRD, 0,6 giờ trên VG).
-  - Còn làm: thêm Feature-TransE vào notebook tune.
+  - **Biến thể `depth_stats_only` trên 3 bộ MMSG (quyết định 28/11/2026, mục 3.2; đã có trong code):** `[text; RGB; 9 số độ sâu]`,
+    không vector depth, để tách vector depth và `depth_stats` như C3. Bản `depth` (`[text; RGB; depth; 9 số]`) ứng với `fixed` về
+    đầu vào. Kiến trúc giữ nguyên (nối đầu vào → MLP), chỉ đổi đầu vào: `FeatureTransE` nhận số độ sâu khi không có vector depth,
+    `train.py --variant depth_stats_only` (stem `feature-transe_<bộ>_depth_stats_only_dstat_seed<s>`; trên FB15k / MKG-Y từ chối vì
+    thiếu số độ sâu), kèm test trong `tests/test_feature_transe.py` và `tests/test_train_cli.py`. Tune đủ trên Spatial-VRD, VRD-Trans
+    (3 seed) và Spatial-VG (1 seed). **Chưa chạy trên Molab.**
+  - **Notebook:** `notebooks/geometry.py` có ô chọn mô hình (GeometryMMKG / Feature-TransE) cho ô Tune và ô E3; tên và lệnh tune
+    dựng trong `scripts/model_runs.py`, `e3_cells` / `e3_summary` nhận mô hình. Kết quả Feature-TransE ghi vào
+    `feature-transe-tune/` và `feature-transe-e3/` (3 biến thể × 3 bộ; seed như E3: Spatial-VRD và VRD-Trans 42 / 43 / 44, Spatial-VG
+    42). Bảng E3 của Feature-TransE theo luật đọc ở mục 3.2 điểm 4. NativE `dstat`: chờ máy tune của NativE (phiên khác).
+  - **Tên trong bài:** `Feature-TransE` / `+D` / `+D+Dstat` / `+Dstat`, như P3 bảng tên dòng 7: trên MMKG `depth` là `+D`; trên MMSG `depth` là `+D+Dstat`, ô `+D` trống, bảng xếp 2 × 2 theo đầu vào.
 - [ ] **P3.3** SNAG: notebook trên dữ liệu v0 (dùng `prepare_snag_data.py`), chạy nguyên bản trên mọi ô trừ Spatial-VG.
   - Kiểm lại (22/11/2026): embedding ID `nn.Embedding(N, 2·dim)`; số chiều ảnh và text lấy từ tensor (`-use_pool 0` cho tên không chứa "MKG"); bảng đặc trưng đóng băng. Tham số (dim 128, 1 lớp Mformer; dựng trên CPU): FB15k-237-IMG 27,1 triệu tổng / 4,8 triệu train được (+D concat 38,5 / 5,0), Spatial-VRD 169 / 25 triệu. Config gốc `run_base.sh`: 8000 epoch, batch 1024, 32 mẫu âm, margin 12, lr 1e-4, dừng sớm 10 lần đánh giá. Chọn theo valid: đã có (P3.0a).
 - [ ] **P3.4** MKGformer trên FB15k-237-IMG (dataset gốc của paper, so trực tiếp được với số công bố) và VRD-Trans. Notebook phải dùng ảnh và mô tả thật (`dataset/FB15k-images`, mô tả KG-BERT), không được để thư mục ảnh rỗng hay text giả.
@@ -1003,8 +1016,15 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
     - CMR chỉ chạy config gốc, không tune; hai lần chạy ở P3.7 là kết quả cuối.
   - **Đổi cách cấp depth (28/11/2026, mục 3.2):** bỏ +D concat của NativE và SNAG ở mọi ô, tiết kiệm khoảng 115–310 giờ GPU (ước
     lượng: NativE khoảng 35 giờ trên FB15k + MKG-Y và khoảng 13 giờ trên VRD-Trans; SNAG khoảng 45–170 giờ và 23–94 giờ; cộng phần
-    ô inductive). Thêm +Dstat: NativE trên VRD-Trans khoảng 13 giờ, Feature-TransE `depth_stats_only` khoảng 7–9 giờ. Bảng kế
-    hoạch phía trên chưa tính lại theo thay đổi này; tổng mới khoảng 300–500 giờ.
+    ô inductive). Thêm +Dstat: NativE trên VRD-Trans khoảng 13 giờ. Bảng kế
+    hoạch phía trên chưa tính lại theo thay đổi này; tổng mới khoảng 300–500 giờ (tính với con số cũ 7–9 giờ cho
+    Feature-TransE trên MMSG; cộng thêm khoảng 16–18 giờ theo mục kế tiếp, vì khoảng 25 giờ mới thay 7–9 giờ).
+  - **Feature-TransE trên MMSG (chốt 28/11/2026): khoảng 25 giờ GPU cho cả ba biến thể** (`no_depth`, `depth`, `depth_stats_only`;
+    thay con số 7–9 giờ trước đây, vốn chỉ tính `depth_stats_only`). Ước lượng theo 0,13 giờ mỗi lần ở hai bộ VRD, 0,6 giờ ở VG,
+    khoảng 8 lần tune mỗi biến thể; chưa có `total_sec` thật trên MMSG (số đo duy nhất: 7,6 giây/epoch trên FB15k-237-IMG). Thứ tự chạy:
+    (1) Spatial-VRD-Trans, tune 3 biến thể rồi chính thức 3 seed, khoảng 4,3 giờ; (2) Spatial-VRD, như trên, khoảng 4,3 giờ;
+    (3) Spatial-VG, tune 3 biến thể rồi chính thức 1 seed, khoảng 16 giờ; (4) MMKG, cùng đợt P4.1, khoảng 20 giờ trở lên. Sau lần tune
+    đầu trên VRD-Trans, tính lại bảng từ `total_sec` thật và ghi vào đây. Chưa chạy.
 
 Ưu tiên theo thứ tự:
 

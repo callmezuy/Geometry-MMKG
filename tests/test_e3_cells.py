@@ -25,11 +25,11 @@ def _run(root, variant, lr, do, mrr, epochs=100, best_epoch=20, tag="inorm-ddrop
         json.dump(m, f)
 
 
-def _grid(root, variant, best, best_mrr=0.30):
+def _grid(root, variant, best, best_mrr=0.30, tag="inorm-ddrop0.3-tproj-dstat"):
     """Base grid with every point at 0.20 except `best` (lr, dropout) at best_mrr."""
     for lr in (1e-4, 3e-4, 1e-3):
         for do in (0.1, 0.3):
-            _run(root, variant, lr, do, best_mrr if (lr, do) == best else 0.20)
+            _run(root, variant, lr, do, best_mrr if (lr, do) == best else 0.20, tag=tag)
 
 
 def test_cells_and_seeds():
@@ -173,6 +173,70 @@ def test_predicted_options_tag():
         assert e3.predicted_options_tag(e3.train_args(plain, kg, 43, "/o")) == "inorm-ddrop0.3-tproj"
         assert e3.predicted_options_tag(e3.train_args(r, vrd, 42, "/o", "/w/e2/Spatial-VRD/box_geometry.pt:box"))             == "inorm-ddrop0.3-tproj-dstat_box_geometry_box"
         assert e3.predicted_options_tag(e3.train_args(r, vrd, 42, "/o", "/w/depth_stats_boxnorm.pt:grid9"))             == "inorm-ddrop0.3-tproj-dstat_boxnorm_grid9"
+
+
+def _ft_resolved(hf, dataset, cell, tag):
+    root = os.path.join(hf, "feature-transe-tune", dataset)
+    _grid(root, cell, (3e-4, 0.1), tag=tag)
+    _run(root, cell, 3e-4, 0.0, 0.20, tag=tag)          # the point below the best dropout: the choice is final
+    return e3.resolve(hf, dataset, cell, model="feature_transe")
+
+
+def test_feature_transe_cells():
+    ft = e3.cells("feature_transe")
+    assert sum(len(ft[d]) * len(e3.SEEDS[d]) for d in e3.SEEDS) == 35
+    assert ft["Spatial-VG"] == ("no_depth", "depth", "depth_stats_only")
+    assert ft["FB15k-237-IMG"] == ("no_depth", "depth") == e3.FT_CELLS["MKG-Y"]
+    assert e3.cells() is e3.CELLS and e3.cells("geometry") is e3.CELLS
+
+
+def test_feature_transe_resolve_record_args():
+    with tempfile.TemporaryDirectory() as hf:
+        r = _ft_resolved(hf, "Spatial-VRD", "depth", "dstat")
+        assert r["source_dir"] == "feature-transe-tune/Spatial-VRD" and r["model"] == "feature_transe"
+        assert r["variant"] == "depth" and r["lr"] == 3e-4 and r["dropout"] == 0.1
+        assert e3.source_dir("Spatial-VRD", "depth", "feature_transe") == "feature-transe-tune/Spatial-VRD"
+        rec = e3.cell_record(r, None, None, "c")
+        assert rec["model"] == "feature_transe"
+        a = e3.train_args(r, "/d/Spatial-VRD", 42, "/o")
+        assert a[a.index("--model") + 1] == "feature_transe" and "--expect-valid" in a
+
+
+def test_geometry_record_keys_unchanged():
+    with tempfile.TemporaryDirectory() as hf:
+        root = os.path.join(hf, "geometry-tune", "Spatial-VRD")
+        _grid(root, "fixed", (3e-4, 0.1))
+        _run(root, "fixed", 3e-4, 0.0, 0.20)          # the point below the best dropout: the choice is final
+        r = e3.resolve(hf, "Spatial-VRD", "fixed")
+        assert set(e3.cell_record(r, None, None, "c")) == {
+            "dataset", "cell", "variant", "lr", "dropout", "epochs", "source_dir", "source_file",
+            "tune_code_commit", "options_tag", "n_configs", "expected", "lower_bound", "depth_stats",
+            "table_sha256", "e3_code_commit"}
+        assert "--model" not in e3.train_args(r, "/d/Spatial-VRD", 42, "/o")
+        assert e3.e3_root() == "geometry-e3"
+
+
+def test_feature_transe_stems_and_tags():
+    assert (
+        e3.stem("Spatial-VRD", "no_depth", "base", 43, model="feature_transe")
+        == "feature-transe_Spatial-VRD_no_depth_seed43"
+    )
+    assert (
+        e3.stem("Spatial-VRD", "depth_stats_only", "dstat", 42, model="feature_transe")
+        == "feature-transe_Spatial-VRD_depth_stats_only_dstat_seed42"
+    )
+    assert e3.e3_root("feature_transe") == "feature-transe-e3" and e3.e3_root("geometry") == "geometry-e3"
+    with tempfile.TemporaryDirectory() as hf, tempfile.TemporaryDirectory() as root:
+        vrd, kg = os.path.join(root, "Spatial-VRD"), os.path.join(root, "FB15k-237-IMG")
+        os.makedirs(vrd)
+        os.makedirs(kg)
+        torch.save(torch.zeros(2, 9), os.path.join(vrd, "ent_depth_stats.pt"))
+        nd = _ft_resolved(hf, "Spatial-VRD", "no_depth", "base")
+        d = _ft_resolved(hf, "Spatial-VRD", "depth", "dstat")
+        dk = _ft_resolved(hf, "FB15k-237-IMG", "depth", "base")
+        assert e3.predicted_options_tag(e3.train_args(nd, vrd, 42, "/o")) == "base"
+        assert e3.predicted_options_tag(e3.train_args(d, vrd, 42, "/o")) == "dstat"
+        assert e3.predicted_options_tag(e3.train_args(dk, kg, 42, "/o")) == "base"
 
 
 if __name__ == "__main__":
