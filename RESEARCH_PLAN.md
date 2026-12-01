@@ -1070,7 +1070,11 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
        **Cách viết mắt xích 3 (duyệt 01/12/2026):** depth không giúp thứ tự trước / sau; có dấu hiệu depth giúp nhiều hơn
        khi hai vật gần cùng độ sâu (rõ trên 2 / 3 bộ, còn yếu tố độ khó), chưa đủ để khẳng định cơ chế. Câu chuyện nghiêng về
        bài kết quả phần lớn âm hoặc bài benchmark (xem "Phương án nếu depth hầu như không có ích").
-    4. **Giúp ở đâu, giúp thế nào:** khử mơ hồ (E9), theo nhóm và từng quan hệ (E6), ví dụ cụ thể.
+    4. **Giúp ở đâu, giúp thế nào:** khử mơ hồ (E9), theo nhóm và từng quan hệ (E6), ví dụ cụ thể. **E9 (01/12/2026):
+       depth không khử được mơ hồ, còn làm quyết định quan hệ mơ hồ kém đi** (VRD-Trans "có, âm"; VRD "chưa rõ"); ở
+       quyết định đã chắc hai mô hình bằng nhau. Cùng E6 (không giúp trước / sau) và E10 ("cùng chỗ" chưa nhất quán):
+       lợi ích của depth trên scene graph là nhỏ và chủ yếu giúp nhận ra vật thuộc ảnh nào, không phải hiểu quan hệ không
+       gian. Đây là kết luận chính nếu E11 (DAV2) không đổi nó.
     5. **Đặt cạnh image và text:** ablation modality (E7), để thấy độ lớn của depth so với hai modality kia.
     6. **Giới hạn:** depth đơn mắt, box gán tay là oracle, 1 seed trên MKG-Y / VG.
     - Phần hỗ trợ / phụ lục: inductive / transductive (hiệu ứng depth như nhau ở cả hai: +0,008 VRD, +0,012 VRD-Trans),
@@ -1444,6 +1448,25 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       - Thiết kế (duyệt 01/12/2026): `docs/superpowers/specs/2026-12-01-e9-disambiguation-design.md`. Độ mơ hồ không dùng nhãn
         (hiệu điểm top-1 − top-2 của `no_depth`); chia nhóm bằng một seed, đo bằng hai seed còn lại (tránh hồi quy về
         trung bình), xoay vòng ba seed; phép thử chính D = Δ(mơ hồ) − Δ(chắc).
+      - Code: `scripts/e9_disambiguation.py`, `tests/test_e9_disambiguation.py`; kết quả `experiment_results/e9_summary.*`.
+        Kiểm (0): hạng quan hệ tính lại lệch tối đa 1 so với file aux E3 ở mọi checkpoint; bảng box dựng lại trên máy khớp
+        digest trong `e3_cell.json`.
+      - **Kết quả (xong 01/12/2026, người dùng duyệt), luật đặt trước: "depth làm quyết định mơ hồ kém đi"** (có một bộ
+        "có, âm").
+
+        | Cặp | Bộ | D trung bình (ba vòng) | Δ nhóm mơ hồ | Phán quyết D / Δ mơ hồ |
+        |---|---|---|---|---|
+        | `depth_stats_only` − `no_depth` | Spatial-VRD | +0,0037 (−0,0053 / +0,0108 / +0,0057) | +0,0047 | chưa rõ / chưa rõ |
+        | | VRD-Trans | −0,0298 | −0,0339 | có, âm / có, âm |
+        | `box_grid9` − `box` | Spatial-VRD | −0,0226 | −0,0246 | có, âm / có, âm |
+        | | VRD-Trans | −0,0412 | −0,0465 | có, âm / có, âm |
+
+        - Ở nhóm chắc, đúng@1 hai mô hình bằng nhau (VRD 0,621 / 0,621; VRD-Trans 0,507 / 0,508); phần thua dồn vào nhóm mơ
+          hồ (VRD-Trans đúng@1 0,16 có depth so với 0,23 không depth).
+        - Chỉ báo: depth giảm nhẹ nhầm `behind` → `in front of` (0,199 → 0,176 VRD; 0,184 → 0,156 VRD-Trans) nhưng tăng nhầm
+          `above` → `on` trên VRD-Trans (0,67 → 0,77).
+        - Mô hình được train và chọn theo xếp hạng thực thể, không theo đoán quan hệ: thêm depth giúp xếp hạng thực thể nhưng
+          đổi cách các vector quan hệ xếp với nhau, và cái giá rơi vào các quyết định quan hệ vốn mơ hồ.
     - **E10. Phép thử cơ chế "hai vật ở cùng chỗ"** (thêm 29/11/2026, người dùng duyệt; kiểm quan sát khám phá của E6).
       Thiết kế: `docs/superpowers/specs/2026-11-29-e10-co-location-design.md` (duyệt 30/11/2026). Phép thử chính: trong cùng một quan hệ, bộ ba có độ chênh độ sâu nhỏ có được depth giúp nhiều hơn không (độ dốc theo hạng độ chênh, hiệu ứng cố định theo quan hệ, 3 seed).
       - Code: `scripts/e10_summary.py`, `tests/test_e10_summary.py`; kết quả `experiment_results/e10_summary.{md,json}`.
@@ -1476,7 +1499,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →
-    **E9** (laptop; duyệt 29/11/2026), E7 và E11 trên Molab song song (E11 duyệt 01/12/2026) → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
+    E9 (xong 01/12) (laptop; duyệt 29/11/2026), E7 và E11 trên Molab song song (E11 duyệt 01/12/2026) → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
     duyệt, rồi mới code.
   - **Phương án nếu depth hầu như không có ích (29/11/2026):** bài vẫn viết được như bài phân tích có kết quả phần lớn âm,
     hoặc bài benchmark (ba bộ MMSG, giao thức, C1 / C5 không phụ thuộc depth). Điều kiện: phần âm khó bác bỏ (tune riêng,
