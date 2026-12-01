@@ -1017,7 +1017,8 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
   - **Đổi cách cấp depth (28/11/2026, mục 3.2):** bỏ +D concat của NativE và SNAG ở mọi ô, tiết kiệm khoảng 115–310 giờ GPU (ước
     lượng: NativE khoảng 35 giờ trên FB15k + MKG-Y và khoảng 13 giờ trên VRD-Trans; SNAG khoảng 45–170 giờ và 23–94 giờ; cộng phần
     ô inductive). Thêm +Dstat: NativE trên VRD-Trans khoảng 13 giờ. Bảng kế
-    hoạch phía trên chưa tính lại theo thay đổi này; tổng mới khoảng 300–500 giờ.
+    hoạch phía trên chưa tính lại theo thay đổi này; tổng mới khoảng 300–500 giờ (tính với con số cũ 7–9 giờ cho
+    Feature-TransE trên MMSG; cộng thêm khoảng 16–18 giờ theo mục kế tiếp, vì khoảng 25 giờ mới thay 7–9 giờ).
   - **Feature-TransE trên MMSG (chốt 28/11/2026): khoảng 25 giờ GPU cho cả ba biến thể** (`no_depth`, `depth`, `depth_stats_only`;
     thay con số 7–9 giờ trước đây, vốn chỉ tính `depth_stats_only`). Ước lượng theo 0,13 giờ mỗi lần ở hai bộ VRD, 0,6 giờ ở VG,
     khoảng 8 lần tune mỗi biến thể; chưa có `total_sec` thật trên MMSG (số đo duy nhất: 7,6 giây/epoch trên FB15k-237-IMG). Thứ tự chạy:

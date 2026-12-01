@@ -609,13 +609,16 @@ def _(DATASET, HAS_DEPTH_STATS, MODEL, REPO_ROOT, VARIANT_NAMES, mo, os, sys):
               f"bấm lại sau khi bị ngắt sẽ chạy tiếp phần còn thiếu. Kết quả: `{_mr.results_dir(MODEL, 'tune')}/<dataset>/<biến thể>/<cấu hình>/`.\n\n"
               "**Mở rộng biên** (luật 20/11/2026): sau lưới gốc, `tune_summary.py` tìm các điểm một bậc ra ngoài biên cho "
               "biến thể có cấu hình chọn nằm ở biên; notebook chạy chúng rồi tính lại, lặp tới khi không còn điểm nào.\n\n"
-              f"Ở 4 bộ ngoài FB15k-237-IMG và Spatial-VRD, mô hình chính là cách gộp **`{_fusion}`** (luật chọn cách "
-              "gộp, 22/11/2026), so với `no_depth` và `constant_fixed` (vector hằng cho thực thể thiếu ảnh như "
-              "baseline; không chạy ở Spatial-VG vì chỉ 6 box thiếu ảnh). Ở FB15k-237-IMG và Spatial-VRD, biến thể đã "
-              "có kết quả trên HF được bỏ qua.\n\n"
-              "**Bảng 2 × 2 của depth** (24/11/2026, chỉ Spatial-VRD và Spatial-VRD-Trans): `depth_map_only` (vector "
-              "depth, không số độ sâu theo vùng) và `depth_stats_only` (số độ sâu theo vùng, không vector depth), cùng "
-              "`fixed` (cả hai) và `no_depth` (không có gì)."),
+              + (f"Feature-TransE tune đúng các biến thể của ô E3: `no_depth`, `depth` và `depth_stats_only` "
+                 f"(`depth_stats_only` cần bảng số độ sâu của hai bộ VRD), lưu ở `feature-transe-tune/{DATASET}/<biến thể>/<cấu hình>/`."
+                 if MODEL == "feature_transe" else
+                 f"Ở 4 bộ ngoài FB15k-237-IMG và Spatial-VRD, mô hình chính là cách gộp **`{_fusion}`** (luật chọn cách "
+                 "gộp, 22/11/2026), so với `no_depth` và `constant_fixed` (vector hằng cho thực thể thiếu ảnh như "
+                 "baseline; không chạy ở Spatial-VG vì chỉ 6 box thiếu ảnh). Ở FB15k-237-IMG và Spatial-VRD, biến thể đã "
+                 "có kết quả trên HF được bỏ qua.\n\n"
+                 "**Bảng 2 × 2 của depth** (24/11/2026, chỉ Spatial-VRD và Spatial-VRD-Trans): `depth_map_only` (vector "
+                 "depth, không số độ sâu theo vùng) và `depth_stats_only` (số độ sâu theo vùng, không vector depth), cùng "
+                 "`fixed` (cả hai) và `no_depth` (không có gì).")),
         mo.hstack([tune_variants_ui, tune_lrs_ui, tune_dos_ui]),
         tune_mode_ui,
         tune_btn,

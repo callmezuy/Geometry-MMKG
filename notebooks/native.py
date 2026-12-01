@@ -172,6 +172,7 @@ def _(
             sys.path.insert(0, _scripts)
         import native_dstat as _nd
         try:
+            assert RECORD_FILE == _nd.RECORD_FILE
             _table, _info = _nd.build_dstat_table(DATA_DIR)
             _record = _nd.check_dstat_table(_table, _info, DATA_DIR, _nd.EXPECTED[DATASET])
             torch.save(_table, os.path.join(DATA_DIR, _nd.DSTAT_FILE))
@@ -179,7 +180,6 @@ def _(
                 json.dump(_record, _f, indent=2)
             _scenarios["dstat"] = _nd.DSTAT_FILE
             _rows.append(f"| `{_nd.DSTAT_FILE}` | {tuple(_table.shape)} |")
-            assert RECORD_FILE == _nd.RECORD_FILE
             _dstat_msg = "\n\n✅ Bảng `dstat` đã dựng và qua mọi kiểm tra."
             del _table
         except Exception as _e:
@@ -355,6 +355,7 @@ def _(
     dim_ui,
     epochs_ui,
     hf_token_ui,
+    json,
     lr_ui,
     lrg_ui,
     margin_ui,
@@ -413,8 +414,17 @@ def _(
             f"-valid_max={int(valid_max_ui.value)}",
             f"-rank_file={os.path.join(RESULTS_DIR, _rank)}",
         ]
-        if _tag == "dstat":  # bản ghi bảng đi cùng lần chạy dstat
+        if _tag == "dstat" and RECORD_FILE not in _done_remote and not os.path.exists(os.path.join(RESULTS_DIR, RECORD_FILE)):
+            # bản ghi bảng chỉ đi cùng lần chạy dstat đầu tiên; bản đã có trên HF hay đã có ở máy thì không ghi đè
             shutil.copyfile(os.path.join(DATA_DIR, RECORD_FILE), os.path.join(RESULTS_DIR, RECORD_FILE))
+        elif _tag == "dstat":
+            _local = os.path.join(RESULTS_DIR, RECORD_FILE)
+            if RECORD_FILE in _done_remote and os.path.exists(_local):
+                with open(_local, encoding="utf-8") as _f1, open(os.path.join(DATA_DIR, RECORD_FILE), encoding="utf-8") as _f2:
+                    _same = json.load(_f1).get("sha256") == json.load(_f2).get("sha256")
+                print(f"{RECORD_FILE}: giữ bản đã có (sha256 của bảng lần này {'khớp' if _same else 'KHÁC'} bản đó)")
+            else:
+                print(f"{RECORD_FILE}: giữ bản đã có")
         _jobs[_tag] = (_stem, _ckpt, _cmd)
 
     def _finish(tag, rc):
@@ -424,9 +434,10 @@ def _(
             shutil.copy2(_ckpt, os.path.join(RESULTS_DIR, os.path.basename(_ckpt)))
         train_status[tag] = "xong" if rc == 0 else f"lỗi (exit {rc})"
         print(f"=== {tag}: {train_status[tag]} ===", flush=True)
-        # dstat: đẩy kèm bản ghi bảng dstat_table.json (chỉ cùng lần chạy dstat đầu tiên, không đẩy ở setup)
+        # dstat: đẩy kèm bản ghi bảng dstat_table.json chỉ khi HF chưa có (lần dstat đầu tiên, không ghi đè)
+        _with_record = tag == "dstat" and RECORD_FILE not in _done_remote and os.path.exists(os.path.join(RESULTS_DIR, RECORD_FILE))
         push_results(RESULTS_DIR, _subdir, _token,
-                     patterns=[f"*{_stem}*", RECORD_FILE] if tag == "dstat" else [f"*{_stem}*"])
+                     patterns=[f"*{_stem}*", RECORD_FILE] if _with_record else [f"*{_stem}*"])
 
     _mode = "song song" if parallel_ui.value else "lần lượt"
     print(f"=== seed {_seed}, code {CODE_COMMIT}, {_mode}: {', '.join(_jobs) or 'không còn gì để chạy'} ===",

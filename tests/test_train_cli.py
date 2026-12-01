@@ -50,9 +50,18 @@ def test_tags():
 
 
 def test_run_stem():
-    assert train.run_stem("feature_transe", "Spatial-VRD", "no_depth", "base", 42) ==         "feature-transe_Spatial-VRD_no_depth_seed42"
-    assert train.run_stem("feature_transe", "Spatial-VRD", "depth", "dstat", 43, "lr0.001-do0.1") ==         "feature-transe_Spatial-VRD_depth_dstat_lr0.001-do0.1_seed43"
-    assert train.run_stem("geometry", "Spatial-VRD", "fixed", "inorm-ddrop0.3-tproj-dstat", 43) ==         "geometry_Spatial-VRD_fixed_inorm-ddrop0.3-tproj-dstat_seed43"
+    assert (
+        train.run_stem("feature_transe", "Spatial-VRD", "no_depth", "base", 42)
+        == "feature-transe_Spatial-VRD_no_depth_seed42"
+    )
+    assert (
+        train.run_stem("feature_transe", "Spatial-VRD", "depth", "dstat", 43, "lr0.001-do0.1")
+        == "feature-transe_Spatial-VRD_depth_dstat_lr0.001-do0.1_seed43"
+    )
+    assert (
+        train.run_stem("geometry", "Spatial-VRD", "fixed", "inorm-ddrop0.3-tproj-dstat", 43)
+        == "geometry_Spatial-VRD_fixed_inorm-ddrop0.3-tproj-dstat_seed43"
+    )
 
 
 def test_budget_and_tune_names():

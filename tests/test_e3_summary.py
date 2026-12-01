@@ -330,6 +330,20 @@ def test_seed42_check_and_group_mrr_in_the_summary():
         assert set(g["mrr"]) == {"fixed", "no_depth"} and g["mrr"]["fixed"] > g["mrr"]["no_depth"]
 
 
+def test_claims_feature_transe_heading_and_lines():
+    kinds = {"Spatial-VRD": "vrd", "Spatial-VRD-Trans": "vrd"}
+    pair = lambda a, b: {"verdict": "yes"}  # noqa: E731
+    cell = {"pairs": {"depth_stats_only - no_depth": pair(0, 0), "depth - depth_stats_only": pair(0, 0)}}
+    data = {d: cell for d in kinds}
+    out = es._claims(data, list(kinds), kinds, model="feature_transe")
+    assert "2026-11-28-baseline-dstat-design.md section 6" in out[0]
+    body = [x for x in out if x.startswith("- ")]
+    assert len(body) == 2 and all("Feature-TransE" in x or "depth vector" in x for x in body)
+    assert not any(t in x for x in body for t in ("C2", "C4", "E2b"))
+    vg = es._claims({}, ["Spatial-VG"], {"Spatial-VG": "vg"}, model="feature_transe")
+    assert vg == []
+
+
 if __name__ == "__main__":
     for _name, _fn in list(globals().items()):
         if _name.startswith("test_") and callable(_fn):

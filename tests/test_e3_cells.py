@@ -217,8 +217,14 @@ def test_geometry_record_keys_unchanged():
 
 
 def test_feature_transe_stems_and_tags():
-    assert e3.stem("Spatial-VRD", "no_depth", "base", 43, model="feature_transe") ==         "feature-transe_Spatial-VRD_no_depth_seed43"
-    assert e3.stem("Spatial-VRD", "depth_stats_only", "dstat", 42, model="feature_transe") ==         "feature-transe_Spatial-VRD_depth_stats_only_dstat_seed42"
+    assert (
+        e3.stem("Spatial-VRD", "no_depth", "base", 43, model="feature_transe")
+        == "feature-transe_Spatial-VRD_no_depth_seed43"
+    )
+    assert (
+        e3.stem("Spatial-VRD", "depth_stats_only", "dstat", 42, model="feature_transe")
+        == "feature-transe_Spatial-VRD_depth_stats_only_dstat_seed42"
+    )
     assert e3.e3_root("feature_transe") == "feature-transe-e3" and e3.e3_root("geometry") == "geometry-e3"
     with tempfile.TemporaryDirectory() as hf, tempfile.TemporaryDirectory() as root:
         vrd, kg = os.path.join(root, "Spatial-VRD"), os.path.join(root, "FB15k-237-IMG")

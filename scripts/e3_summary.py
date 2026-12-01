@@ -452,7 +452,9 @@ def _claims(data, datasets, kinds, model="geometry"):
         lines.append(read_e2b(means))
     if not lines:
         return []
-    return ["## Claims (pre-registered rules, spec 6.2)", ""] + [f"- **{s}**: {t}" for s, t in lines] + [""]
+    head = ("## Claims (pre-registered rule, docs/superpowers/specs/2026-11-28-baseline-dstat-design.md section 6)"
+            if model == "feature_transe" else "## Claims (pre-registered rules, spec 6.2)")
+    return [head, ""] + [f"- **{s}**: {t}" for s, t in lines] + [""]
 
 
 def main(argv=None):
