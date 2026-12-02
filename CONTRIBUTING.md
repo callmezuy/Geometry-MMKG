@@ -92,3 +92,60 @@ Mọi mô hình (GeometryMMKG, NativE, SNAG, MKGformer, baseline mới) phải t
 - **Không ghi đè dữ liệu gốc:** script làm sạch ghi ra `--dst` khác `--src`. Dữ liệu thay đổi thì đẩy lên HF kèm tag phiên bản mới, rồi cập nhật `data/README.md`.
 - Sửa code đánh giá hoặc baseline thì phải chạy lại hai file test. Thêm baseline mới thì phải ghi file rank theo đúng định dạng ở mục 4.
 - Trước khi push: liệt kê thay đổi trong commit để người khác review. Commit message ghi rõ task (P1.x, P3.x…), và cập nhật trạng thái trong `RESEARCH_PLAN.md`.
+
+## 7. Chạy baseline Feature-TransE +Dstat trên Molab
+
+Việc cần chạy: Feature-TransE trên **Spatial-VRD-Trans** và **Spatial-VRD**, mỗi bộ 3 biến thể. Mỗi biến thể tune trên valid, rồi chạy chính thức trên test với 3 seed, đúng giao thức của mô hình chính. Mọi thao tác làm bằng nút bấm trong notebook `notebooks/geometry.py`, không cần sửa code. Thiết kế: [docs/superpowers/specs/2026-11-28-baseline-dstat-design.md](docs/superpowers/specs/2026-11-28-baseline-dstat-design.md).
+
+| Biến thể | Đầu vào |
+|---|---|
+| `no_depth` | text + RGB (Control) |
+| `depth` | text + RGB + vector depth + 9 số thống kê depth |
+| `depth_stats_only` | text + RGB + 9 số thống kê depth, không có vector depth (+Dstat) |
+
+Kết quả tự đẩy lên repo HF `callmezuy/geometry-mmkg-results`:
+- phần tune vào `feature-transe-tune/<dataset>/`;
+- phần chạy chính thức vào `feature-transe-e3/<dataset>/`.
+
+Hai thư mục này tách khỏi kết quả của mô hình chính (`geometry-*`), nên chạy song song với người khác không ghi đè lên nhau.
+
+### 7.1 Chuẩn bị
+
+1. Mở `notebooks/geometry.py` trên Molab, **bằng phiên notebook của riêng bạn**. Một notebook chỉ chạy một ô tại một thời điểm, nên dùng chung phiên với người đang chạy mô hình chính thì hai bên phải chờ nhau. Chọn máy có GPU.
+2. Ô đầu tiên tự clone (hoặc `git pull`) repo từ GitHub `main`. Dòng in ra `Geometry-MMKG code at commit ...` phải là commit `30dc60a` hoặc mới hơn.
+3. Ô **"HF token (quyền write)"**: dán token có quyền write vào `callmezuy/geometry-mmkg-results` (xin chủ repo), rồi nhấn **Enter**. Token chỉ nằm trong bộ nhớ kernel, không ghi vào file. Không gửi token qua chat công khai, không dán vào code.
+4. Ô **"Đẩy trạng thái dở dang lên HF tối đa mỗi N phút"**: giữ mặc định 10.
+5. **Dataset** = `Spatial-VRD-Trans` (làm bộ này trước). Đợi ô dữ liệu tải xong; bảng kích thước in ra phải có `ent_depth_stats.pt`.
+6. **Mô hình** = **Feature-TransE**. Tiêu đề ô Tune và ô E3 phải đổi thành "mô hình **Feature-TransE**". Thiếu bước này là chạy nhầm GeometryMMKG.
+
+### 7.2 Tune (chỉ valid, seed 42)
+
+1. Ô **Tune**: "Biến thể tune" tự chọn đủ 3 biến thể. Giữ nguyên LR `1e-4,3e-4,1e-3` và dropout `0.1,0.3`.
+2. Chế độ **"Lưới gốc"** → bấm **▶ Chạy tune (P2.10)**. Notebook chạy 3 biến thể × 6 điểm = 18 lần.
+3. Xong thì đổi chế độ sang **"Mở rộng biên"** → bấm lại. Notebook tự thêm điểm ở biên lưới, hoặc chạy lại với gấp đôi số epoch theo luật hội tụ, lặp tới khi in ra `0 point(s)` / "Không còn điểm nào cần chạy."
+4. Bị ngắt giữa chừng (hết phiên, mất kết nối) thì chỉ cần bấm lại đúng nút đó. Điểm đã có kết quả trên HF được bỏ qua; lần chạy dở thì tải trạng thái về và chạy tiếp.
+
+### 7.3 Chạy chính thức (test, 3 seed)
+
+1. Ô **E3**: "Ô" tự chọn `no_depth`, `depth`, `depth_stats_only`; "Seed" là 42, 43, 44. Giữ nguyên, bấm **▶ Chạy E3**.
+2. Seed 42 chạy trước và phải lặp lại đúng lần tune: cùng epoch tốt nhất, MRR valid lệch không quá 0,0005. Đạt thì mới đánh giá test, rồi mới chạy seed 43, 44.
+3. Gặp **"chưa tune xong, bỏ qua"** thì quay lại 7.2 bước 3 (Mở rộng biên) cho tới khi hết điểm.
+4. Gặp báo **lệch** ở seed 42 thì ô đó dừng. Đừng sửa gì, chụp lại thông báo và gửi cho chủ repo.
+5. Bị ngắt thì bấm lại; seed đã có kết quả test được bỏ qua.
+
+### 7.4 Thứ tự và thời gian
+
+| Thứ tự | Việc | Số lần chạy | Ước lượng |
+|---|---|---|---|
+| 1 | Spatial-VRD-Trans: tune (7.2) rồi chính thức (7.3) | khoảng 24 + 9 | khoảng 4,3 giờ |
+| 2 | Spatial-VRD: đổi Dataset, làm lại 7.2 và 7.3 | khoảng 24 + 9 | khoảng 4,3 giờ |
+
+Ước lượng dựa trên khoảng 8 phút mỗi lần ở hai bộ VRD; Feature-TransE chưa có số đo thật trên scene graph. Spatial-VG (khoảng 16 giờ) và các bộ MMKG **chưa** chạy đợt này.
+
+### 7.5 Không làm
+
+- Không sửa lưới LR / dropout, số epoch hay seed. Mọi số này đã chốt trước khi chạy, để tune công bằng giữa các mô hình.
+- Không bấm các nút train, E1, E2, E2b, E11. Các ô đó luôn chạy GeometryMMKG.
+- Không xoá hay đổi tên file trên repo HF.
+
+Xong mỗi bộ, báo lại cho chủ repo. Bảng và phán quyết (luật đọc ở mục 6 của spec) do chủ repo chạy.
