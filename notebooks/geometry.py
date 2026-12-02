@@ -964,7 +964,7 @@ def _(DATASET, DATA_DIR, DATA_REVISION, REPO_ROOT, RESULTS_REPO, WORK_DIR, os, s
     E11_SHA256 = {
         "Spatial-VRD": {"stats": "3fd9e1f18d20a0f38def0c77e3798d14d94e82622072a87c42f28724ab59a8df"},
         "Spatial-VRD-Trans": {"stats": "3bc702e0c1fadcc1ebf7f0837293c58f367a355e2c9d4330803d48e814d37d5a"},
-        "FB15k-237-IMG": {"emb": None},
+        "FB15k-237-IMG": {"emb": "cfbb448dc7828204692ebc6e2250d17a62853676604d0cec819d7a405d63e3d4"},
     }
 
     def fetch_e11_table(kind, token):

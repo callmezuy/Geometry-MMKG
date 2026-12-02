@@ -73,6 +73,9 @@ TDD; chạy mọi file test trước khi báo xong.
   - **Vector depth DAV2 của FB15k-237-IMG trích trên laptop, không trên Molab:** ảnh FB15k-237 (zip 3 GB) chỉ có trên máy;
     trích trên laptop (`extract_features.py kg --depth-model dav2`, chế độ chỉ depth, khoảng 3,7 giờ) rồi chỉ đưa bảng
     lên repo kết quả, khỏi phải đưa ảnh lên HF. Chế độ này kiểm mặt nạ ảnh trùng `ent_img_mask.pt` của v0.
+    Xong 02/12 (`--img-batch 4 --workers 4`, khoảng 2,9 giờ; lần chạy đầu với 8 worker bị kẹt vì hết bộ nhớ ảo trên
+    laptop): 14.292 thực thể có ảnh, 0 ảnh lỗi, bảng 14.541 × 768 như bảng ZipDepth, sha256 `cfbb448d…` (ghi đủ trong
+    `E11_SHA256`). Cosine trung bình giữa vector DAV2 và ZipDepth của cùng thực thể 0,57.
   - `extract_features.load_depth_model` là định nghĩa duy nhất của hai mô hình depth (`depth_stats.py` dùng lại).
   - Hàm tune dùng chung của notebook (`tune_depth_stats_arm`) nhận thêm biến thể và tham số phụ, để tune `fixed_dav2`
     với `--depth-emb`; E2 / E2b gọi như cũ.

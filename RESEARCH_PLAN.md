@@ -1527,8 +1527,9 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       - **Code (01/12/2026, chưa commit):** `depth_stats.py --model dav2` (kiểm hồi quy ZipDepth: giống hệt từng bit bảng v0),
         `box_geometry.py --grid9`, `extract_features.py kg --depth-model dav2` (chỉ depth), `train.py --depth-emb`, ô E11 trong
         `e3_cells.E11_CELLS`, ô "E11" (tune) và ô E3 của notebook, cặp và luật đọc E11 trong `e3_summary` / `e6_summary`, test.
-      - Bảng DAV2 hai bộ VRD đã dựng (tương quan từng ô với ZipDepth 0,47); vector depth DAV2 của FB15k-237-IMG đang trích trên
-        laptop (ảnh chỉ có trên máy). Các bảng cần đưa lên `geometry-e11/<dataset>/` (chờ người dùng đồng ý upload).
+      - Bảng DAV2 hai bộ VRD đã dựng (tương quan từng ô với ZipDepth 0,47); vector depth DAV2 của FB15k-237-IMG trích xong trên
+        laptop 02/12 (ảnh chỉ có trên máy): 14.292 thực thể có ảnh, mặt nạ khớp v0, cosine trung bình với vector ZipDepth
+        cùng thực thể 0,57. Bảng VRD đã lên `geometry-e11/<dataset>/`; bảng FB chờ người dùng đồng ý upload.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →
