@@ -418,6 +418,26 @@ def test_prune_cell_tag_prefix_is_not_a_match():
         f"native-tune/{DS}/control/lr0.0001-m48/ckpt_native_{DS}_control_lr0.0001-m48_seed42.pt"]
 
 
+def test_planning_errors_leave_a_trace():
+    class Down(FakeApi):
+        def list_repo_files(self, repo_id, repo_type=None):
+            raise ConnectionError("offline")
+    runs = tempfile.mkdtemp()
+    assert mr.plan_cells(Down(), "native", [DS], ["control"], "base", None, runs) is None
+    lines = open(os.path.join(runs, "progress.txt")).read().strip().splitlines()
+    assert "FAIL planning" in lines[0] and "offline" in lines[0] and lines[-1].startswith("STOPPED")
+
+    class NoDownload(FakeApi):
+        def hf_hub_download(self, *a, **k):
+            raise ConnectionError("reset")
+    api = NoDownload([f"native-tune/{DS}/control/t/record_a.json", f"native-tune/{DS}/dmean/t/record_b.json"])
+    runs = tempfile.mkdtemp()
+    cells, remote = mr.plan_cells(api, "native", [DS], ["control", "dmean"], "author", None, runs)
+    assert cells == [] and len(remote) == 2
+    text = open(os.path.join(runs, "progress.txt")).read()
+    assert f"FAIL native/{DS}/control" in text and f"FAIL native/{DS}/dmean" in text and "reset" in text
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in sorted(globals().items()):

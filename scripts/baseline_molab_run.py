@@ -259,6 +259,34 @@ def plan_cell(b, ds, sc, mode, recs, epochs, remote):
     return br.plan_runs(b, ds, sc, mode, recs, epochs)
 
 
+def plan_cells(api, b, datasets, scenarios, mode, epochs, runs_dir, strict=False, log=print):
+    """[(dataset, scenario, records, specs)] and the remote file set. An HF error in the initial listing ends with
+    FAIL planning + STOPPED (returns None); an error in one cell skips that cell (FAIL line); a planning refusal
+    (ValueError) exits in strict / non-test mode, else skips the cell."""
+    try:
+        remote = set(api.list_repo_files(RESULTS_REPO, repo_type="dataset"))
+    except Exception as e:
+        note(runs_dir, f"FAIL planning: {e!r}", log)
+        note(runs_dir, "STOPPED", log)
+        return None
+    cells = []
+    for ds in datasets:
+        for sc in scenarios:
+            if sc not in bt.CELLS[b][ds]:
+                log(f"skip {b}/{ds}/{sc}: not a cell of the plan")
+                continue
+            try:
+                recs = fetch_records(api, b, ds, sc, os.path.join(runs_dir, "_records"))
+                cells.append((ds, sc, recs, plan_cell(b, ds, sc, mode, recs, epochs, remote)))
+            except ValueError as e:
+                if strict or mode != "test":
+                    sys.exit(f"{b}/{ds}/{sc}: {e}")
+                note(runs_dir, f"FAIL {b}/{ds}/{sc}: {e}; cell skipped, nothing run, uploaded or pruned", log)
+            except Exception as e:
+                note(runs_dir, f"FAIL {b}/{ds}/{sc}: planning: {e!r}; cell skipped", log)
+    return cells, remote
+
+
 def run_cell(api, execute, b, ds, sc, mode, recs, specs, runs_dir, repo_root, cwd=None, resume=None, prepare_fn=None,
              log=print):
     """One cell: prepare the data (only if something is pending), run the queue, finish a test cell. Returns "ok",
@@ -435,20 +463,10 @@ def main(argv=None):
     data_root = os.environ.get("DATA_ROOT", "/marimo/data")
     from huggingface_hub import HfApi
     api = HfApi(token=os.environ["HF_TOKEN"])
-    remote = set(api.list_repo_files(RESULTS_REPO, repo_type="dataset"))
-    cells = []
-    for ds in a.datasets:
-        for sc in a.scenarios:
-            if sc not in bt.CELLS[b][ds]:
-                print(f"skip {b}/{ds}/{sc}: not a cell of the plan")
-                continue
-            try:
-                recs = fetch_records(api, b, ds, sc, os.path.join(runs_dir, "_records"))
-                cells.append((ds, sc, recs, plan_cell(b, ds, sc, a.mode, recs, a.epochs, remote)))
-            except ValueError as e:
-                if a.dry_run or a.mode != "test":
-                    sys.exit(f"{b}/{ds}/{sc}: {e}")
-                note(runs_dir, f"FAIL {b}/{ds}/{sc}: {e}; cell skipped, nothing run, uploaded or pruned")
+    planned = plan_cells(api, b, a.datasets, a.scenarios, a.mode, a.epochs, runs_dir, strict=a.dry_run)
+    if planned is None:
+        return 1
+    cells, remote = planned
     if a.dry_run:
         known = [r for ds in a.datasets for r in fetch_records(api, b, ds, None, os.path.join(runs_dir, "_records"))]
         n = sum(dry_run(specs, known, remote, runs_dir) for _, _, _, specs in cells)
