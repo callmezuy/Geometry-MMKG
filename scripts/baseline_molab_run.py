@@ -29,6 +29,14 @@ WARN_SECONDS = 11 * 3600
 STOP_RC = 4
 
 
+def note(runs_dir, msg, log=print):
+    line = f"{msg} {time.strftime('%H:%M:%S')}"
+    os.makedirs(runs_dir, exist_ok=True)
+    with open(os.path.join(runs_dir, "progress.txt"), "a", encoding="utf-8") as f:
+        f.write(line + chr(10))
+    log(line)
+
+
 def _check(path):
     assert path.startswith(PREFIXES), f"refusing to write outside {PREFIXES}: {path}"
 
@@ -115,18 +123,21 @@ def upload_run(api, spec, d, argv, commit):
     return True
 
 
+def _source_specs(spec):
+    """The runs whose checkpoint a test run may evaluate: the seed-42 tune run, or the author run (its tag carries
+    -ep<epochs> even when the epochs equal the budget)."""
+    return [br.RunSpec(spec.baseline, spec.dataset, spec.scenario, spec.lr, spec.axis2, spec.epochs, 42, k)
+            for k in ("tune", "author")]
+
+
 def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, log=print):
     """Run the pending specs one after the other. execute(argv, cwd, log_path) -> exit code (the process log goes to
     log_path = <runs_dir>/<stem>/train.log). resume: MoMoK resume hooks (status / restore / start / stop / finished).
     Returns [{"stem", "status": done | failed | stopped, "rc"}]; the queue ends after exit code 4."""
     os.makedirs(runs_dir, exist_ok=True)
-    progress = os.path.join(runs_dir, "progress.txt")
 
-    def note(msg):
-        line = f"{msg} {time.strftime('%H:%M:%S')}"
-        with open(progress, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-        log(line)
+    def note_(msg):
+        note(runs_dir, msg, log)
 
     remote = set(api.list_repo_files(RESULTS_REPO, repo_type="dataset"))
     commit = commit_of(repo_root)
@@ -138,24 +149,30 @@ def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, l
         d = os.path.join(runs_dir, st)
         os.makedirs(d, exist_ok=True)
         paths = {"out_dir": d, "native_dir": d}
-        if spec.kind == "test":   # the checkpoint of the seed-42 tune run of this configuration
-            tune = br.RunSpec(spec.baseline, spec.dataset, spec.scenario, spec.lr, spec.axis2, spec.epochs, 42, "tune")
-            src = f"{br.hf_dir(tune)}/ckpt_{br.stem(tune)}.pt"
-            if src not in remote:
-                note(f"FAIL {st}: tune checkpoint {src} is not on HF")
+        os.makedirs(os.path.join(d, "checkpoint"), exist_ok=True)   # NativE -save target
+        if spec.kind == "test":   # the checkpoint of the seed-42 tune run (or author run) of this configuration
+            src = next((f"{br.hf_dir(t)}/ckpt_{br.stem(t)}.pt" for t in _source_specs(spec)
+                        if f"{br.hf_dir(t)}/ckpt_{br.stem(t)}.pt" in remote), None)
+            if src is None:
+                note_(f"FAIL {st}: no tune / author checkpoint on HF for this configuration")
                 results.append({"stem": st, "status": "failed", "rc": None})
                 continue
             paths["ckpt_in"] = os.path.join(d, f"ckpt_{st}.pt")
-            shutil.copyfile(fetch(api, src, os.path.join(d, "_dl")), paths["ckpt_in"])
+            try:
+                shutil.copyfile(fetch(api, src, os.path.join(d, "_dl")), paths["ckpt_in"])
+            except Exception as e:
+                note_(f"FAIL {st}: download of {src}: {e!r}")
+                results.append({"stem": st, "status": "failed", "rc": None})
+                continue
         use_resume = resume is not None and spec.baseline == "momok" and spec.kind != "test"
         if use_resume:
             state = resume.status(st)
-            note(f"{st}: resume state {state}")
+            note_(f"{st}: resume state {state}")
             if state == "resume":
                 resume.restore(st, d)
             paths["resume"] = os.path.join(d, "resume.pt")
         argv = br.command(spec, paths)
-        note(f"START {st}")
+        note_(f"START {st}")
         if use_resume:
             resume.start(st, d)
         try:
@@ -163,21 +180,30 @@ def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, l
         finally:
             if use_resume:
                 resume.stop()
-        note(f"END {st} rc={rc}")
+        note_(f"END {st} rc={rc}")
         if rc == STOP_RC:
-            note(f"STOP queue: Python / C++ rank mismatch (exit 4) in {st}; nothing uploaded, fix before going on")
+            note_(f"STOPPED queue: Python / C++ rank mismatch (exit 4) in {st}; nothing uploaded, fix before going on")
             results.append({"stem": st, "status": "stopped", "rc": rc})
             break
-        if rc != 0 or not upload_run(api, spec, d, argv, commit):
-            note(f"FAIL {st}: " + (f"exit code {rc}" if rc != 0 else "expected output files missing")
-                 + ", nothing uploaded")
+        try:
+            ok = rc == 0 and upload_run(api, spec, d, argv, commit)
+        except Exception as e:   # network down: stop, the done file is uploaded last so nothing looks done
+            note_(f"FAIL {st}: upload error {e!r}")
+            note_(f"STOPPED queue after an upload error in {st}")
+            results.append({"stem": st, "status": "upload_failed", "rc": rc})
+            break
+        if not ok:
+            note_(f"FAIL {st}: " + (f"exit code {rc}" if rc != 0 else "expected output files missing")
+                  + ", nothing uploaded")
             results.append({"stem": st, "status": "failed", "rc": rc})
             continue
         if use_resume:
-            resume.finished(st, d)
-        note(f"{st}: uploaded")
+            try:
+                resume.finished(st, d)
+            except Exception as e:
+                note_(f"{st}: momok_hf finished failed: {e!r}")
+        note_(f"{st}: uploaded")
         results.append({"stem": st, "status": "done", "rc": 0})
-    note("ALLDONE")
     return results
 
 
@@ -219,6 +245,43 @@ def finalize_cell(api, baseline, dataset, scenario, records):
            f"{baseline} {dataset} {scenario}: chosen configuration")
     prune_cell(api, baseline, dataset, scenario, chosen["config_tag"])
     return cell
+
+
+def plan_cell(b, ds, sc, mode, recs, epochs, remote):
+    """plan_runs of the cell; mode test refuses (ValueError) while an edge or convergence run is still pending, because
+    the choice is final only then."""
+    if mode == "test":
+        for m in ("edge", "converge"):
+            open_ = br.pending(br.plan_runs(b, ds, sc, m, recs), remote)
+            if open_:
+                raise ValueError(f"choice is not final: {len(open_)} {m} run(s) pending (first {br.stem(open_[0])}); "
+                                 f"run mode {m} first")
+    return br.plan_runs(b, ds, sc, mode, recs, epochs)
+
+
+def run_cell(api, execute, b, ds, sc, mode, recs, specs, runs_dir, repo_root, cwd=None, resume=None, prepare_fn=None,
+             log=print):
+    """One cell: prepare the data (only if something is pending), run the queue, finish a test cell. Returns "ok",
+    "failed" (cell skipped, go on) or "stop" (end the whole queue)."""
+    cell = f"{b}/{ds}/{sc}"
+    remote = set(api.list_repo_files(RESULTS_REPO, repo_type="dataset"))
+    try:
+        if prepare_fn and br.pending(specs, remote):
+            prepare_fn(ds, sc)
+    except Exception as e:
+        note(runs_dir, f"FAIL {cell}: data preparation: {e!r}", log)
+        return "failed"
+    res = run_queue(specs, api, execute, runs_dir, repo_root, cwd, resume, log)
+    if any(r["status"] in ("stopped", "upload_failed") for r in res):
+        return "stop"
+    if mode == "test" and all(r["status"] == "done" for r in res):
+        try:
+            finalize_cell(api, b, ds, sc, recs)
+            note(runs_dir, f"{cell}: cell.json written, other checkpoints pruned", log)
+        except Exception as e:
+            note(runs_dir, f"FAIL {cell}: finalize: {e!r}", log)
+            return "failed"
+    return "ok"
 
 
 # ---- dry run -----------------------------------------------------------------------------------------------------
@@ -318,8 +381,10 @@ def setup(baseline, repo_root, momok_dir):
         _build_lib(os.path.join(cwd, "mmkgc"))
     else:
         _pip("gdown", "scikit-learn", "tqdm")
-        if not os.path.isdir(os.path.join(momok_dir, ".git")):
-            subprocess.run(["rm", "-rf", momok_dir], check=False)
+        if os.path.isdir(os.path.join(momok_dir, ".git")):   # carries the old patch: back to the pinned commit
+            subprocess.run(["git", "-C", momok_dir, "-c", "core.autocrlf=false", "checkout", "-q", "--", "."], check=True)
+        else:   # Molab keeps only .py / .md between sessions: a folder without .git is a leftover
+            shutil.rmtree(momok_dir, ignore_errors=True)
         subprocess.run([sys.executable, os.path.join(repo_root, "scripts", "setup_baseline.py"), "momok", "--dest",
                         momok_dir], check=True)
 
@@ -361,6 +426,8 @@ def main(argv=None):
     ap.add_argument("--epochs", type=int, default=None, help="author mode: override the authors' epochs")
     ap.add_argument("--dry-run", action="store_true", help="print the pending commands and estimates, run nothing")
     a = ap.parse_args(argv)
+    os.environ.setdefault("PYTHONUNBUFFERED", "1")   # every subprocess and our own HF uploads
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     b = a.baseline
     repo_root = os.environ.get("REPO_ROOT", "/marimo/Geometry-MMKG")
     runs_dir = os.environ.get("RUNS_DIR", f"/marimo/runs/{b}")
@@ -377,26 +444,32 @@ def main(argv=None):
                 continue
             try:
                 recs = fetch_records(api, b, ds, sc, os.path.join(runs_dir, "_records"))
-                cells.append((ds, sc, recs, br.plan_runs(b, ds, sc, a.mode, recs, a.epochs)))
+                cells.append((ds, sc, recs, plan_cell(b, ds, sc, a.mode, recs, a.epochs, remote)))
             except ValueError as e:
-                sys.exit(f"{b}/{ds}/{sc}: {e}")
+                if a.dry_run or a.mode != "test":
+                    sys.exit(f"{b}/{ds}/{sc}: {e}")
+                note(runs_dir, f"FAIL {b}/{ds}/{sc}: {e}; cell skipped, nothing run, uploaded or pruned")
     if a.dry_run:
         known = [r for ds in a.datasets for r in fetch_records(api, b, ds, None, os.path.join(runs_dir, "_records"))]
         n = sum(dry_run(specs, known, remote, runs_dir) for _, _, _, specs in cells)
         print(f"{n} pending runs; nothing was run or uploaded")
         return 0
-    setup(b, repo_root, momok_dir)
-    resume = MomokResume(repo_root, runs_dir) if b == "momok" else None
-    for ds, sc, recs, specs in cells:
-        if br.pending(specs, remote):
-            prepare(b, ds, sc, repo_root, data_root, momok_dir)
-        res = run_queue(specs, api, run_process, runs_dir, repo_root, cwd_of(b, repo_root, momok_dir), resume)
-        if any(r["status"] == "stopped" for r in res):
-            return STOP_RC
-        if a.mode == "test" and all(r["status"] == "done" for r in res):
-            finalize_cell(api, b, ds, sc, recs)
-        remote = set(api.list_repo_files(RESULTS_REPO, repo_type="dataset"))
-    return 0
+    rc, final = 0, "ALLDONE"
+    try:
+        setup(b, repo_root, momok_dir)
+        resume = MomokResume(repo_root, runs_dir) if b == "momok" else None
+        prep = lambda ds, sc: prepare(b, ds, sc, repo_root, data_root, momok_dir)  # noqa: E731
+        for ds, sc, recs, specs in cells:
+            st = run_cell(api, run_process, b, ds, sc, a.mode, recs, specs, runs_dir, repo_root,
+                          cwd_of(b, repo_root, momok_dir), resume, prep)
+            if st == "stop":
+                rc, final = STOP_RC, "STOPPED"
+                break
+    except Exception as e:
+        note(runs_dir, f"FAIL setup / queue: {e!r}")
+        rc, final = 1, "STOPPED"
+    note(runs_dir, final)
+    return rc
 
 
 if __name__ == "__main__":

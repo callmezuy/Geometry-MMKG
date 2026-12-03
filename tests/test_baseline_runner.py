@@ -21,6 +21,7 @@ class FakeApi:
         self.files = set(files)
         self.content = {}
         self.calls = []
+        self._ever = []
 
     def list_repo_files(self, repo_id, repo_type=None):
         return sorted(self.files)
@@ -317,6 +318,104 @@ def test_momok_resume_hooks_order():
     res, runs = _queue([spec], api, [0], log, resume=Res())
     assert events == ["status", "restore", "start", "stop", "finished"], events
     assert "--resume" in log[0][0] and log[0][0][log[0][0].index("--resume") + 1].endswith("resume.pt")
+
+
+def test_native_save_directory_exists_before_execute():
+    seen = []
+
+    def execute(argv, cwd, log_path):
+        save = next(a for a in argv if a.startswith("-save="))[len("-save="):]
+        seen.append(os.path.isdir(os.path.dirname(save)))
+        return 1
+    spec = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 43, "formal")
+    mr.run_queue([spec], FakeApi(), execute, runs_dir=tempfile.mkdtemp(), repo_root="/nonexistent")
+    assert seen == [True]
+
+
+def _grid_recs(best=(3e-5, 4)):
+    recs = []
+    for lr in (3e-5, 1e-4, 3e-4):
+        for m in (4, 8):
+            tag = bt.config_tag("native", lr, m)
+            recs.append(_rec(lr, m, 500, 400, 0.30 if (lr, m) == best else 0.2, tag))
+    return recs
+
+
+def test_mode_test_refuses_while_edge_pending():
+    recs = _grid_recs()
+    try:
+        mr.plan_cell("native", DS, "control", "test", recs, None, set())
+    except ValueError as e:
+        assert "not final" in str(e) and "edge" in str(e)
+    else:
+        raise AssertionError("mode test must refuse")
+    for lr, m in ((1e-5, 4), (3e-5, 2)):   # both edge points tested, worse
+        recs.append(_rec(lr, m, 500, 400, 0.25, bt.config_tag("native", lr, m)))
+    specs = mr.plan_cell("native", DS, "control", "test", recs, None, set())
+    assert [(s.kind, s.lr) for s in specs] == [("test", 3e-5)]
+
+
+def test_upload_error_stops_queue_and_is_logged():
+    class Boom(FakeApi):
+        def upload_file(self, *a, **k):
+            raise OSError("network down")
+    api = Boom()
+    log = []
+    res, runs = _queue(_specs(), api, [0, 0, 0], log)
+    assert [r["status"] for r in res] == ["upload_failed"] and len(log) == 1
+    prog = open(os.path.join(runs, "progress.txt")).read()
+    assert "network down" in prog and prog.strip().splitlines()[-1].startswith("STOPPED")
+
+
+def test_run_cell_prepare_failure_skips_cell():
+    runs = tempfile.mkdtemp()
+    calls = []
+
+    def bad(ds, sc):
+        raise RuntimeError("no disk")
+    st = mr.run_cell(FakeApi(), lambda *a: calls.append(a) or 0, "native", DS, "control", "base", [], _specs(),
+                     runs, "/nonexistent", prepare_fn=bad)
+    assert st == "failed" and calls == []
+    assert "FAIL native/%s/control" % DS in open(os.path.join(runs, "progress.txt")).read()
+
+
+def test_rerun_of_test_with_ranks_on_hf_still_finalizes():
+    test = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 42, "test")
+    api = FakeApi([f"{br.hf_dir(test)}/ranks_{br.stem(test)}.csv"])
+    ever = []
+    for tag in ("lr0.0001-m4", "lr3e-05-m4"):
+        _ck(api, tag, ever)
+    api._ever = ever
+    recs = [_rec(1e-4, 4, 500, 400, 0.30, "lr0.0001-m4"), _rec(3e-5, 4, 500, 400, 0.28, "lr3e-05-m4")]
+    for _ in range(2):   # idempotent
+        st = mr.run_cell(api, lambda *a: 1 / 0, "native", DS, "control", "test", recs, [test], tempfile.mkdtemp(),
+                         "/nonexistent")
+        assert st == "ok"
+    assert f"native-e3/{DS}/control/cell.json" in api.files
+    assert [p for k, p in api.calls if k == "delete"] == [
+        f"native-tune/{DS}/control/lr3e-05-m4/ckpt_native_{DS}_control_lr3e-05-m4_seed42.pt"]
+
+
+def test_test_run_finds_author_checkpoint_with_ep_suffix():
+    author = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 42, "author")
+    test = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 42, "test")
+    ck = f"{br.hf_dir(author)}/ckpt_{br.stem(author)}.pt"
+    assert br.stem(author) != br.stem(test)
+    api = FakeApi([ck])
+    api.content[ck] = b"w"
+    res, runs = _queue([test], api, [0])
+    assert res[0]["status"] == "done", res
+
+
+def test_prune_cell_tag_prefix_is_not_a_match():
+    api = FakeApi()
+    ever = []
+    for tag in ("lr0.0001-m4", "lr0.0001-m48"):
+        _ck(api, tag, ever)
+    api._ever = ever
+    mr.prune_cell(api, "native", DS, "control", "lr0.0001-m4")
+    assert [p for k, p in api.calls if k == "delete"] == [
+        f"native-tune/{DS}/control/lr0.0001-m48/ckpt_native_{DS}_control_lr0.0001-m48_seed42.pt"]
 
 
 if __name__ == "__main__":
