@@ -1,5 +1,5 @@
 diff --git a/train.py b/train.py
-index 2226f47..1ebe952 100644
+index 2226f47..fe48510 100644
 --- a/train.py
 +++ b/train.py
 @@ -1,4 +1,8 @@
@@ -51,7 +51,7 @@ index 2226f47..1ebe952 100644
  args.device = 'cuda:' + str(args.cuda) if int(args.cuda) >= 0 else 'cpu'
  print(f'Using: {args.device}')
  torch.cuda.set_device(args.cuda)
-@@ -104,14 +130,49 @@ def train_decoder(args):
+@@ -104,14 +130,52 @@ def train_decoder(args):
          model = model.to(args.device)
          estimator = estimator.to(args.device)
  
@@ -90,6 +90,9 @@ index 2226f47..1ebe952 100644
 +        corpus.train_indices = [by_key[k] for k in s['train_order']]
 +        best_val_metrics, best_test_metrics = s['best_val_metrics'], s['best_test_metrics']
 +        best_state, best_epoch = s['best_state'], s['best_epoch']
++        if args.record and ('history' not in s or 'seconds' not in s):
++            raise SystemExit('resume state has no run history (written before the record patch): cannot write a '
++                             'complete --record; restart the run without --resume or drop --record')
 +        history, seconds_before = s.get('history', []), s.get('seconds', 0.0)
 +        random.setstate(s['rng']['python'])
 +        np.random.set_state(s['rng']['numpy'])
@@ -102,7 +105,7 @@ index 2226f47..1ebe952 100644
      for epoch in training_range:
          model.train()
          epoch_loss = []
-@@ -144,12 +205,25 @@ def train_decoder(args):
+@@ -144,12 +208,25 @@ def train_decoder(args):
          training_range.set_postfix(loss="main: {:.5} mi: {:.5}".format(sum(epoch_loss), sum(epoch_mi_loss)))
          lr_scheduler.step()
  
@@ -130,7 +133,7 @@ index 2226f47..1ebe952 100644
              if val_metrics['MRR'] > best_test_metrics['MRR']:
                  best_test_metrics['MRR'] = val_metrics['MRR']
              if val_metrics['MR'] < best_test_metrics['MR']:
-@@ -164,9 +238,51 @@ def train_decoder(args):
+@@ -164,9 +241,51 @@ def train_decoder(args):
                  best_test_metrics['Hits@100'] = val_metrics['Hits@100']
              print('\n'.join(['Epoch: {:04d}'.format(epoch + 1), model.format_metrics(val_metrics, 'test')]))
              print("\n\n")
@@ -182,7 +185,7 @@ index 2226f47..1ebe952 100644
      if not best_test_metrics:
          model.eval()
          estimator.eval()
-@@ -176,6 +292,7 @@ def train_decoder(args):
+@@ -176,6 +295,7 @@ def train_decoder(args):
      print('\n'.join(['Test set results:', model.format_metrics(best_test_metrics, 'test')]))
      print("\n\n\n\n\n\n")
  

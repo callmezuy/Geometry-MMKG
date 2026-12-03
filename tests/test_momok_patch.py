@@ -163,6 +163,16 @@ def test_flags_end_to_end():
         again = json.load(open(p("r_resumed.json")))
         assert [e for e, _ in again["history"]] == [1, 2]
         assert np.allclose([m for _, m in again["history"]], [m for _, m in rec["history"]], atol=1e-6, rtol=0)
+        # a resume file written before the record patch: loads without --record, refused with --record
+        old = torch.load(p("s.pth"), map_location="cpu", weights_only=False)
+        del old["history"], old["seconds"]
+        torch.save(old, p("old.pth"))
+        _run(name, "--skip_test", 1, "--resume", p("old.pth"))
+        cmd = [sys.executable, "train.py", "--dataset", name, "--epochs", "2", "--eval_freq", "1", "--save", "0",
+               "--batch_size", "64", "--seed", "7", "--skip_test", "1", "--resume", p("old.pth"),
+               "--record", p("r_old.json")]
+        r = subprocess.run(cmd, cwd=MOMOK, capture_output=True, text=True)
+        assert r.returncode != 0 and "no run history" in (r.stdout + r.stderr) and not os.path.exists(p("r_old.json"))
         # test only: loads the checkpoint, writes the rank file; same test MRR as a normal run
         _run(name, "--test_only", p("b.pth"), "--rank_file", p("t_only.csv"))
         assert os.path.exists(p("t_only.csv"))
