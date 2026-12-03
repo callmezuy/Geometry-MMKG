@@ -61,7 +61,7 @@ Notebook trên Molab tải code từ GitHub `main`, nên **code chỉ có tác d
 
 Mọi mô hình (GeometryMMKG, NativE, SNAG, MKGformer, baseline mới) phải theo đúng các quy tắc sau:
 
-1. **Đánh giá:** filtered link prediction, xếp hạng **cả head lẫn tail** trên **toàn bộ** entity, `type_constrain=False`. Luật bằng điểm (từ 27/11/2026): rank = 1 + số ứng viên điểm *tốt hơn* + ½ số ứng viên *bằng điểm* (đáp án đúng khác đã lọc, không tính); xem `RESEARCH_PLAN.md` mục "Luật bằng điểm" ở P3. Filter set gồm train ∪ valid ∪ test.
+1. **Đánh giá:** filtered link prediction, xếp hạng **cả head lẫn tail** trên **toàn bộ** entity, `type_constrain=False`. Luật bằng điểm (quyết định 27/11/2026; mô hình nào đã áp thì xem `RESEARCH_PLAN.md` P3 "Luật bằng điểm": NativE / SNAG trong code từ 03/12/2026, MoMoK và CMR đã áp, GeometryMMKG và MKGformer chưa): rank = 1 + số ứng viên điểm *tốt hơn* + ½ số ứng viên *bằng điểm* (đáp án đúng khác đã lọc, không tính). Filter set gồm train ∪ valid ∪ test.
 2. **Chọn checkpoint theo MRR trên valid; test chỉ chạy đúng một lần.** NativE/SNAG: `-select_on valid` (mặc định). `-select_on original` chỉ dùng khi kiểm tra lại số của paper gốc (P3.0b).
 3. **Số liệu báo cáo chỉ lấy từ `scripts/compute_metrics.py`** chạy trên file rank CSV (`h_id,r_id,t_id,rank_head,rank_tail`), không lấy số in trong log.
    - GeometryMMKG: `save_ranks()` (notebook đã có sẵn).
