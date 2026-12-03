@@ -15,10 +15,10 @@ def _read_stat(pid):
         return f.read()
 
 
-def _proc_alive(pid, read_stat=_read_stat, waitpid=os.waitpid):
+def _proc_alive(pid, read_stat=_read_stat, waitpid=getattr(os, "waitpid", None) or (lambda p, f: None)):
     """Alive = /proc entry exists and is not a zombie (a finished child of this kernel stays a zombie)."""
     try:
-        waitpid(int(pid), os.WNOHANG)  # reaps our own finished child; ChildProcessError for non-children
+        waitpid(int(pid), getattr(os, "WNOHANG", 1))  # reaps our own finished child; ChildProcessError for non-children
     except (ChildProcessError, OSError, ValueError):
         pass
     try:
