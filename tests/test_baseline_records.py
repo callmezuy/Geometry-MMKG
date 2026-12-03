@@ -158,6 +158,12 @@ def test_count_ties():
     assert rec.count_ties(s, 3, {1}) == 0
 
 
+def test_native_ties_scores_per_query():
+    """Ties are counted with the scoring shape of the validation pass (batch 1; see test_valid_selector)."""
+    import inspect
+    assert inspect.signature(rec.native_ties).parameters["batch"].default == 1
+
+
 def test_record_keys_paths_and_reusable():
     entry = rec.REUSED[("native", "FB15k-237-IMG", "dmean")]
     spec, r = rec.make_record("native", "FB15k-237-IMG", "dmean", _write(native_log(), "x.log"), entry)

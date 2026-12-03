@@ -209,9 +209,9 @@ def count_ties(scores, true_id, true_set):
     return equal
 
 
-def native_ties(native_dir, data_name, ckpt, dim=250, margin=4.0, batch=16):
+def native_ties(native_dir, data_name, ckpt, dim=250, margin=4.0, batch=1):
     """(ties_valid, ties_test) of the old full NativE checkpoint: the model is built as in run_adv_wgan_gp.py, the
-    checkpoint loaded, every valid / test query (head and tail) scored over all entities as the ValidSelector does.
+    checkpoint loaded, every valid / test query (head and tail) scored over all entities as the ValidSelector does (per query, batch 1).
     Needs torch, the NativE sources and its data under <native_dir>/benchmarks and /embeddings (Molab)."""
     import numpy as np
     import torch

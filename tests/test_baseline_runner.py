@@ -723,8 +723,9 @@ def test_momok_resume_failing_hf_calls_fail_the_spec():
     assert [r["status"] for r in res] == ["done"] and calls == ["status", "restore", "finished"] and len(popens) == 1
 
 
-def _valid_execute(mrr16=0.25, hash16="h", rc_valid=0):
-    """Smoke run (writes record / ckpt / ranks), then the two -valid_only runs (write the JSON given by -record)."""
+def _valid_execute(mrr_valid=0.3, rc_valid=0):
+    """Smoke run (writes record with best_valid_mrr 0.3 / ckpt / ranks), then the -valid_only run (writes the JSON
+    given by -record with MRR mrr_valid)."""
     calls = []
 
     def execute(argv, cwd, log_path):
@@ -734,47 +735,44 @@ def _valid_execute(mrr16=0.25, hash16="h", rc_valid=0):
         if vo:
             if rc_valid:
                 return rc_valid
-            batch = int(next(a for a in argv if a.startswith("-valid_batch="))[len("-valid_batch="):])
             path = next(a for a in argv if a.startswith("-record="))[len("-record="):]
             assert vo[0][len("-valid_only="):].endswith(".pt")
-            json.dump({"mrr": 0.25 if batch == 1 else mrr16, "ranks_sha256": "h" if batch == 1 else hash16,
-                       "batch": batch}, open(path, "w"))
+            json.dump({"mrr": mrr_valid, "ranks_sha256": "h", "batch": 1}, open(path, "w"))
             return 0
         return fake_execute([0])(argv, cwd, log_path)
     return execute, calls
 
 
-def test_smoke_runs_batched_valid_check():
+def test_smoke_runs_saved_checkpoint_valid_check():
     spec = br.RunSpec("native", "MKG-Y", "control", 1e-4, 4, 2, 42, "smoke")
     st = br.stem(spec)
     api = FakeApi()
     runs = tempfile.mkdtemp()
     execute, calls = _valid_execute()
     res = mr.run_queue([spec], api, execute, runs_dir=runs, repo_root="/nonexistent")
-    assert [r["status"] for r in res] == ["done"] and len(calls) == 3
-    b1, b16 = calls[1], calls[2]
-    for argv, n in ((b1, 1), (b16, 16)):
-        assert f"-valid_batch={n}" in argv and any(a.startswith("-valid_only=") for a in argv)
-        assert not any(a.startswith(("-best_ckpt", "-rank_file", "-skip_test")) for a in argv)
+    assert [r["status"] for r in res] == ["done"] and len(calls) == 2
+    argv = calls[1]
+    assert "-valid_batch=1" in argv and any(a.startswith("-valid_only=") for a in argv)
+    assert not any(a.startswith(("-best_ckpt", "-rank_file", "-skip_test")) for a in argv)
     ups = api.uploads()
     d = br.hf_dir(spec)
-    assert f"{d}/valid_b1_{st}.json" in ups and f"{d}/valid_b16_{st}.json" in ups
+    assert f"{d}/valid_b1_{st}.json" in ups and not any("valid_b16" in u for u in ups)
     assert ups[-1] == f"{d}/record_{st}.json" and d.startswith("native-smoke/")
     assert not any(l.startswith("FAIL") for l in _progress(runs))
-    # a difference in MRR or in the ranks: FAIL smoke line (files still uploaded as evidence)
-    for kw in ({"mrr16": 0.2500001}, {"hash16": "other"}):
-        api, runs = FakeApi(), tempfile.mkdtemp()
-        execute, calls = _valid_execute(**kw)
-        mr.run_queue([spec], api, execute, runs_dir=runs, repo_root="/nonexistent")
-        assert any(l.startswith("FAIL smoke: batched valid differs") for l in _progress(runs)), kw
-        assert f"{d}/valid_b16_{st}.json" in api.uploads()
+    assert any(l.startswith("smoke: saved checkpoint valid MRR equals the record") for l in _progress(runs))
+    # the reloaded checkpoint gives another valid MRR than the record: FAIL smoke line (files still uploaded)
+    api, runs = FakeApi(), tempfile.mkdtemp()
+    execute, calls = _valid_execute(mrr_valid=0.3000001)
+    mr.run_queue([spec], api, execute, runs_dir=runs, repo_root="/nonexistent")
+    assert any(l.startswith("FAIL smoke: saved checkpoint valid differs") for l in _progress(runs))
+    assert f"{d}/valid_b1_{st}.json" in api.uploads()
     # the check itself fails: nothing uploaded, the smoke run is not done
     api, runs = FakeApi(), tempfile.mkdtemp()
     execute, calls = _valid_execute(rc_valid=1)
     res = mr.run_queue([spec], api, execute, runs_dir=runs, repo_root="/nonexistent")
     assert [r["status"] for r in res] == ["failed"] and api.uploads() == []
     assert any(l.startswith("FAIL smoke") for l in _progress(runs))
-    # MoMoK smoke: no batched valid check (no such flag)
+    # MoMoK smoke: no such check (no -valid_only flag)
     m = br.RunSpec("momok", "MKG-Y", "control", 5e-4, 1e-4, 2, 42, "smoke")
     execute, calls = _valid_execute()
     mr.run_queue([m], FakeApi(), execute, runs_dir=tempfile.mkdtemp(), repo_root="/nonexistent")

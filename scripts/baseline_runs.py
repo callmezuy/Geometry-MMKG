@@ -142,7 +142,7 @@ def command(spec, paths):
 def valid_only_command(spec, paths, batch, out_json):
     """NativE / SNAG: argv of one validation pass (-valid_only: no training, no test) of the checkpoint the run saved
     (<out_dir>/ckpt_<stem>.pt) at -valid_batch batch; the JSON {"mrr", "ranks_sha256", ...} goes to out_json. The
-    smoke run compares batch 1 with batch 16 (spec 5.7)."""
+    smoke run checks at batch 1 that the saved checkpoint gives the record's best valid MRR."""
     if spec.baseline not in ("native", "snag"):
         raise ValueError(f"{spec.baseline}: no -valid_only flag")
     st = stem(spec)

@@ -11,13 +11,13 @@
 +    arg.add_argument('-valid_steps', type=int, default=10, help='evaluate on valid every N epochs')
 +    arg.add_argument('-patience', type=int, default=0, help='early stop after N evaluations without improvement (0 = off)')
 +    arg.add_argument('-valid_max', type=int, default=0, help='evaluate on a seeded random subset of N valid triples (0 = all)')
-+    arg.add_argument('-valid_batch', type=int, default=16, help='queries per batch in the Python validation ranking (1 = per query; equality with 1 is tested on a toy model and checked on real models by the Molab smoke run; a difference is reported, never tolerated)')
++    arg.add_argument('-valid_batch', type=int, default=1, help='queries per batch in the Python validation ranking (default 1 = per query; larger batches are not bit-identical on the Molab GPU, where the projection GEMMs round differently by row count, and were not faster)')
 +    # [Geometry-MMKG] tuning protocol flags
 +    arg.add_argument('-skip_test', type=int, default=0, choices=[0, 1], help='1: no test run and no rank file (tune / author runs)')
 +    arg.add_argument('-best_ckpt', type=str, default='', help='after training, save the best-validation learnable weights here')
 +    arg.add_argument('-test_only', type=str, default='', help='no training: load these weights (from -best_ckpt) and test once')
 +    arg.add_argument('-record', type=str, default='', help='write the JSON run record (validation history, best epoch, seconds, args) here')
-+    arg.add_argument('-valid_only', type=str, default='', help='no training, no test: load these weights (from -best_ckpt), run one validation pass at -valid_batch and write {"mrr", "ranks_sha256"} as JSON to -record (smoke check: batch 1 vs 16)')
++    arg.add_argument('-valid_only', type=str, default='', help='no training, no test: load these weights (from -best_ckpt), run one validation pass at -valid_batch and write {"mrr", "ranks_sha256"} as JSON to -record (smoke check: equals the best valid MRR of the run record)')
      arg.add_argument('-missing_rate', type=float, default=0.8)
      arg.add_argument('-postfix', type=str, default='')
      arg.add_argument('-con_temp', type=float, default=0)
@@ -145,7 +145,7 @@
          self.model = model
 --- /dev/null
 +++ b/mmkgc/config/ValidSelector.py
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,208 @@
 +# coding:utf-8
 +"""
 +[Geometry-MMKG] Checkpoint selection on the VALIDATION split (RESEARCH_PLAN.md, P3.0).
@@ -162,10 +162,10 @@
 +(rank = 1 + #entities with a strictly lower score + 0.5 * #entities with an equal score, the
 +true answer and the other true answers from train+valid+test excluded). The rule is identical
 +to the strict one for continuous scores; it only differs on exact ties.
-+Queries are scored in batches (one predict call per batch). Equality with batch=1 is tested on a
-+toy model (tests/test_valid_selector.py) and checked on real models by the Molab smoke run
-+(batch 1 vs 16 through `valid_only` / the run scripts' -valid_only); any difference is to be
-+reported, never tolerated.
++Queries are scored one at a time by default (batch=1: one predict call per query over all entities).
++batch > 1 scores B queries per predict call; it equals batch=1 on a toy model (tests/test_valid_selector.py)
++but not on the Molab GPU (RTX PRO 6000 Blackwell, CUDA 13: the projection GEMMs round differently for n and
++B*n rows; 78 of 5330 MKG-Y valid ranks changed, 03/12/2026) and it was not faster there, so runs use 1.
 +
 +This file is identical in baselines/NativE/mmkgc/config/ and baselines/SNAG/SNAG_MKGC/mmkgc/config/.
 +"""
@@ -225,7 +225,8 @@
 +def valid_only(path, selector, model):
 +    """One validation pass of `model` (weights already loaded, no training) at the selector's batch size.
 +    Writes and returns {"mrr", "ranks_sha256" (sha256 of the float64 rank list, triple order), "n_ranks", "batch"}:
-+    the Molab smoke run compares batch 1 with batch 16 on the same checkpoint (run scripts: -valid_only)."""
++    the Molab smoke run checks that the saved checkpoint gives the run record's best valid MRR (run scripts:
++    -valid_only)."""
 +    import hashlib
 +    import json
 +    rk = selector._ranks(model)
@@ -256,7 +257,7 @@
 +    (seeded) of the validation split, for very large graphs (Spatial-VG).
 +    """
 +
-+    def __init__(self, in_path, split="valid2id.txt", every=10, patience=0, max_triples=0, seed=0, log=print, batch=16):
++    def __init__(self, in_path, split="valid2id.txt", every=10, patience=0, max_triples=0, seed=0, log=print, batch=1):
 +        self.every = max(1, int(every))
 +        self.patience = int(patience)
 +        self.log = log

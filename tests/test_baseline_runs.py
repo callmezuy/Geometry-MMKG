@@ -89,9 +89,9 @@ def test_kinds_flags():
 def test_valid_only_command():
     for b in ("native", "snag"):
         sp = _spec(b, "MKG-Y", "smoke", epochs=2)
-        c = br.valid_only_command(sp, {"out_dir": "/o", "native_dir": "/o"}, 16, "/o/v16.json")
+        c = br.valid_only_command(sp, {"out_dir": "/o", "native_dir": "/o"}, 1, "/o/v1.json")
         st = br.stem(sp)
-        assert f"-valid_batch=16" in c and "-record=/o/v16.json" in c
+        assert "-valid_batch=1" in c and "-record=/o/v1.json" in c
         assert any(a.startswith("-valid_only=") and a.endswith(f"ckpt_{st}.pt") for a in c)
         assert not any(a.startswith(("-skip_test", "-best_ckpt", "-rank_file", "-test_only")) for a in c)
         assert sum(a.startswith("-record=") for a in c) == 1

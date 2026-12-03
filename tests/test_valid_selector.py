@@ -205,6 +205,15 @@ def test_valid_only_json_batch_1_equals_batch_7():
         assert vs.valid_only(p, sel, other)["ranks_sha256"] != out[1]["ranks_sha256"]
 
 
+def test_default_batch_is_one():
+    """Per-query validation by default: on the Molab GPU (RTX PRO 6000 Blackwell, CUDA 13) the projection GEMMs of
+    NativE round differently for n and 16n rows, so batch 16 changed 78 of 5330 valid ranks (03/12/2026)."""
+    import inspect
+    for p in PATHS:
+        vs = load(p)
+        assert inspect.signature(vs.ValidSelector.__init__).parameters["batch"].default == 1, p
+
+
 def test_tester_delegates():
     for p in PATHS:
         t = open(os.path.join(os.path.dirname(p), "Tester.py")).read()
@@ -219,5 +228,6 @@ if __name__ == "__main__":
     test_record_epochs_are_completed()
     test_save_load_learnable()
     test_valid_only_json_batch_1_equals_batch_7()
+    test_default_batch_is_one()
     test_tester_delegates()
     print("all tests passed")

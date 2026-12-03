@@ -33,15 +33,15 @@ def test_defaults():
         a = parse(args_py, [])
         assert a.skip_test == 0, name
         assert a.best_ckpt == "" and a.test_only == "" and a.record == "", name
-        assert a.valid_batch == 16 and a.valid_only == "", name
+        assert a.valid_batch == 1 and a.valid_only == "", name
 
 
 def test_parse():
     for name, (args_py, _) in TARGETS.items():
         a = parse(args_py, ["-skip_test", "1", "-record", "r.json", "-best_ckpt", "b.pt",
-                            "-test_only", "c.pt", "-valid_batch", "1", "-valid_only", "v.pt"])
+                            "-test_only", "c.pt", "-valid_batch", "16", "-valid_only", "v.pt"])
         assert a.skip_test == 1 and a.record == "r.json", name
-        assert a.best_ckpt == "b.pt" and a.test_only == "c.pt" and a.valid_batch == 1, name
+        assert a.best_ckpt == "b.pt" and a.test_only == "c.pt" and a.valid_batch == 16, name
         assert a.valid_only == "v.pt", name
 
 

@@ -47,7 +47,7 @@ Smoke của một baseline phải đạt (các điều kiện ở `CONTRIBUTING.
 | B1 | SNAG `smoke` (MKG-Y, control) → **báo B2** → SNAG `author` MKG-Y (ô Epoch = 8000) → SNAG `author` FB15k-237-IMG (Epoch = 4000) | khoảng 9 |
 | B2 | chờ A2 báo smoke NativE đạt → NativE `author` MKG-Y + VRD-Trans (control, Epoch = 0) → chờ B1 báo smoke SNAG đạt → SNAG `author` VRD-Trans (Epoch = 8000) | khoảng 13 |
 
-**Số epoch cho SNAG `author`** theo luật ở `CONTRIBUTING.md` mục 8: 8000 nếu dưới 11 giờ, không thì mốc lớn nhất trong {500, 1000, 2000, 4000} còn dưới 11 giờ. Thời gian lấy từ P4.0; lần chấm valid tính theo mức chưa chấm theo lô, nên thực tế còn nhanh hơn.
+**Số epoch cho SNAG `author`** theo luật ở `CONTRIBUTING.md` mục 8: 8000 nếu dưới 11 giờ, không thì mốc lớn nhất trong {500, 1000, 2000, 4000} còn dưới 11 giờ. Thời gian lấy từ P4.0, đã tính chấm valid từng câu, đúng cách mọi lần chạy chấm valid (chấm theo lô đã bỏ 03/12/2026, P4.0).
 - **FB15k-237-IMG:**
   - 8000 epoch × 7 giây ≈ 15,6 giờ, quá 11 giờ.
   - 4000 epoch × 7 giây + 40 lần valid × 59 giây ≈ 8,4 giờ, nên chọn **4000**.

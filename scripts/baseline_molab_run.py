@@ -14,8 +14,8 @@ any other failure uploads nothing for that spec and goes on. MoMoK runs keep a r
 Writes to HF only under <b>-tune/, <b>-e3/, <b>-smoke/. Progress: <RUNS_DIR>/progress.txt (refusals, dry-run lines
 prefixed DRY, and always a last line ALLDONE or STOPPED), one folder per run (run_dir). Mode order is enforced per cell
 (plan_cell): nothing after base while a base run is pending, formal only after cell.json, no base / edge / converge once
-cell.json exists. The NativE / SNAG smoke run also compares one validation pass of its checkpoint at -valid_batch 1 and
-16 (-valid_only) and writes "FAIL smoke: batched valid differs" when MRR or ranks differ.
+cell.json exists. The NativE / SNAG smoke run also runs one validation pass of its saved checkpoint (-valid_only,
+-valid_batch 1) and writes "FAIL smoke: saved checkpoint valid differs" when its MRR is not the record's best valid MRR.
 """
 import argparse
 import json
@@ -148,29 +148,26 @@ def _source_specs(spec):
 
 
 def smoke_valid_check(spec, d, execute, cwd, note_):
-    """NativE / SNAG smoke: one validation pass of the smoke checkpoint with -valid_only at -valid_batch 1 and 16.
-    Returns the (local JSON, HF name) pairs to upload, or None when a pass failed (the smoke run is then not done).
-    A FAIL smoke line is written unless MRR and the ranks hash are identical (never tolerated)."""
+    """NativE / SNAG smoke: one validation pass (-valid_only, -valid_batch 1) of the checkpoint the smoke run saved.
+    Returns the (local JSON, HF name) pairs to upload, or None when the pass failed (the smoke run is then not done).
+    A FAIL smoke line is written unless its MRR is exactly the best valid MRR of the run record (save / load check)."""
     st = br.stem(spec)
-    files, got = [], {}
-    for n in (1, 16):
-        js = os.path.join(d, f"valid_b{n}_{st}.json")
-        argv = br.valid_only_command(spec, {"out_dir": d, "native_dir": d}, n, js)
-        rc = execute(argv, cwd, os.path.join(d, f"valid_b{n}.log"))
-        if rc != 0 or not os.path.exists(js):
-            note_(f"FAIL smoke: batched valid check, -valid_only at -valid_batch {n} exit code {rc} in {st}; "
-                  "nothing uploaded")
-            return None
-        with open(js, encoding="utf-8") as f:
-            got[n] = json.load(f)
-        files.append((js, os.path.basename(js)))
-    a, b = got[1], got[16]
-    if a["mrr"] != b["mrr"] or a["ranks_sha256"] != b["ranks_sha256"]:
-        note_(f"FAIL smoke: batched valid differs (batch 1 MRR {a['mrr']!r}, batch 16 MRR {b['mrr']!r}, ranks "
-              f"{'identical' if a['ranks_sha256'] == b['ranks_sha256'] else 'differ'}) in {st}; report it, do not go on")
+    js = os.path.join(d, f"valid_b1_{st}.json")
+    argv = br.valid_only_command(spec, {"out_dir": d, "native_dir": d}, 1, js)
+    rc = execute(argv, cwd, os.path.join(d, "valid_b1.log"))
+    if rc != 0 or not os.path.exists(js):
+        note_(f"FAIL smoke: saved checkpoint valid check, -valid_only exit code {rc} in {st}; nothing uploaded")
+        return None
+    with open(js, encoding="utf-8") as f:
+        got = json.load(f)["mrr"]
+    with open(os.path.join(d, f"record_{st}.json"), encoding="utf-8") as f:
+        best = json.load(f)["best_valid_mrr"]
+    if got != best:
+        note_(f"FAIL smoke: saved checkpoint valid differs (reloaded MRR {got!r}, record best {best!r}) in {st}; "
+              "report it, do not go on")
     else:
-        note_(f"smoke: batched valid (16) equals -valid_batch 1 (MRR {a['mrr']!r}, identical ranks) in {st}")
-    return files
+        note_(f"smoke: saved checkpoint valid MRR equals the record ({got!r}) in {st}")
+    return [(js, os.path.basename(js))]
 
 
 def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, log=print):
