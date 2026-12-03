@@ -33,28 +33,30 @@ def test_defaults():
         a = parse(args_py, [])
         assert a.skip_test == 0, name
         assert a.best_ckpt == "" and a.test_only == "" and a.record == "", name
-        assert a.valid_batch == 16, name
+        assert a.valid_batch == 16 and a.valid_only == "", name
 
 
 def test_parse():
     for name, (args_py, _) in TARGETS.items():
         a = parse(args_py, ["-skip_test", "1", "-record", "r.json", "-best_ckpt", "b.pt",
-                            "-test_only", "c.pt", "-valid_batch", "1"])
+                            "-test_only", "c.pt", "-valid_batch", "1", "-valid_only", "v.pt"])
         assert a.skip_test == 1 and a.record == "r.json", name
         assert a.best_ckpt == "b.pt" and a.test_only == "c.pt" and a.valid_batch == 1, name
+        assert a.valid_only == "v.pt", name
 
 
 def test_run_scripts_text():
     for name, (_, run_py) in TARGETS.items():
         text = open(run_py, encoding="utf-8").read()
         for token in ("args.skip_test", "args.test_only", "args.best_ckpt", "args.record",
-                      "args.valid_batch", "args.skip_test or args.best_ckpt or args.record", "sys.exit(4)", "load_learnable", "write_record"):
+                      "args.valid_batch", "args.skip_test or args.best_ckpt or args.record", "sys.exit(4)", "load_learnable", "write_record",
+                      "args.valid_only", "valid_only(args.record", "-valid_only needs -record"):
             assert token in text, f"{name}: {token} missing in {os.path.basename(run_py)}"
 
 
 def test_provenance_lists_flags():
     text = open(os.path.join(ROOT, "baselines", "PROVENANCE.md"), encoding="utf-8").read()
-    for token in ("-skip_test", "-best_ckpt", "-test_only", "-record", "-valid_batch"):
+    for token in ("-skip_test", "-best_ckpt", "-test_only", "-record", "-valid_batch", "-valid_only"):
         assert token in text, token
 
 

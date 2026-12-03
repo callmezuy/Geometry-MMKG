@@ -180,6 +180,31 @@ def test_save_load_learnable():
             raise AssertionError("unknown key accepted")
 
 
+def test_valid_only_json_batch_1_equals_batch_7():
+    import json
+    vs = load(PATHS[0])
+    with tempfile.TemporaryDirectory() as d:
+        N, R = make_data(d)
+        model = int_toy(N, R)
+        quiet = lambda *_: None  # noqa: E731
+        out = {}
+        for b in (1, 7):
+            p = os.path.join(d, f"v{b}.json")
+            got = vs.valid_only(p, vs.ValidSelector(d, batch=b, log=quiet), model)
+            out[b] = json.load(open(p))
+            assert got == out[b] and out[b]["batch"] == b
+        assert out[1]["mrr"] == out[7]["mrr"] and out[1]["ranks_sha256"] == out[7]["ranks_sha256"]
+        assert out[1]["n_ranks"] == 2 * len(vs.ValidSelector(d, log=quiet).triples)
+        sel = vs.ValidSelector(d, batch=1, log=quiet)
+        assert abs(out[1]["mrr"] - sel.evaluate(model)["mrr"]) == 0.0
+        # one changed rank changes the hash
+        other = int_toy(N, R)
+        with torch.no_grad():
+            other.ent.weight[0] += 1
+        p = os.path.join(d, "o.json")
+        assert vs.valid_only(p, sel, other)["ranks_sha256"] != out[1]["ranks_sha256"]
+
+
 def test_tester_delegates():
     for p in PATHS:
         t = open(os.path.join(os.path.dirname(p), "Tester.py")).read()
@@ -193,5 +218,6 @@ if __name__ == "__main__":
     test_batched_equals_per_query()
     test_record_epochs_are_completed()
     test_save_load_learnable()
+    test_valid_only_json_batch_1_equals_batch_7()
     test_tester_delegates()
     print("all tests passed")

@@ -16,7 +16,8 @@ true answer and the other true answers from train+valid+test excluded). The rule
 to the strict one for continuous scores; it only differs on exact ties.
 Queries are scored in batches (one predict call per batch). Equality with batch=1 is tested on a
 toy model (tests/test_valid_selector.py) and checked on real models by the Molab smoke run
-(batch 1 vs 16); any difference is to be reported, never tolerated.
+(batch 1 vs 16 through `valid_only` / the run scripts' -valid_only); any difference is to be
+reported, never tolerated.
 
 This file is identical in baselines/NativE/mmkgc/config/ and baselines/SNAG/SNAG_MKGC/mmkgc/config/.
 """
@@ -71,6 +72,21 @@ def write_record(path, selector, extra):
     rec.update(extra)
     with open(path, "w") as f:
         json.dump(rec, f, indent=2)
+
+
+def valid_only(path, selector, model):
+    """One validation pass of `model` (weights already loaded, no training) at the selector's batch size.
+    Writes and returns {"mrr", "ranks_sha256" (sha256 of the float64 rank list, triple order), "n_ranks", "batch"}:
+    the Molab smoke run compares batch 1 with batch 16 on the same checkpoint (run scripts: -valid_only)."""
+    import hashlib
+    import json
+    rk = selector._ranks(model)
+    out = {"mrr": float(np.mean(1 / rk)),
+           "ranks_sha256": hashlib.sha256(np.ascontiguousarray(rk, dtype="<f8").tobytes()).hexdigest(),
+           "n_ranks": int(rk.size), "batch": selector.batch}
+    with open(path, "w") as f:
+        json.dump(out, f, indent=2)
+    return out
 
 
 def load_learnable(model, path):

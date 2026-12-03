@@ -1,6 +1,6 @@
 --- a/args.py
 +++ b/args.py
-@@ -16,6 +16,19 @@
+@@ -16,6 +16,20 @@
      arg.add_argument('-adv_temp', type=float, default=2.0)
      arg.add_argument('-visual', type=str, default='random')
      arg.add_argument('-seed', type=int, default=42)
@@ -17,6 +17,7 @@
 +    arg.add_argument('-best_ckpt', type=str, default='', help='after training, save the best-validation learnable weights here')
 +    arg.add_argument('-test_only', type=str, default='', help='no training: load these weights (from -best_ckpt) and test once')
 +    arg.add_argument('-record', type=str, default='', help='write the JSON run record (validation history, best epoch, seconds, args) here')
++    arg.add_argument('-valid_only', type=str, default='', help='no training, no test: load these weights (from -best_ckpt), run one validation pass at -valid_batch and write {"mrr", "ranks_sha256"} as JSON to -record (smoke check: batch 1 vs 16)')
      arg.add_argument('-missing_rate', type=float, default=0.8)
      arg.add_argument('-postfix', type=str, default='')
      arg.add_argument('-con_temp', type=float, default=0)
@@ -144,7 +145,7 @@
          self.model = model
 --- /dev/null
 +++ b/mmkgc/config/ValidSelector.py
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,207 @@
 +# coding:utf-8
 +"""
 +[Geometry-MMKG] Checkpoint selection on the VALIDATION split (RESEARCH_PLAN.md, P3.0).
@@ -163,7 +164,8 @@
 +to the strict one for continuous scores; it only differs on exact ties.
 +Queries are scored in batches (one predict call per batch). Equality with batch=1 is tested on a
 +toy model (tests/test_valid_selector.py) and checked on real models by the Molab smoke run
-+(batch 1 vs 16); any difference is to be reported, never tolerated.
++(batch 1 vs 16 through `valid_only` / the run scripts' -valid_only); any difference is to be
++reported, never tolerated.
 +
 +This file is identical in baselines/NativE/mmkgc/config/ and baselines/SNAG/SNAG_MKGC/mmkgc/config/.
 +"""
@@ -218,6 +220,21 @@
 +    rec.update(extra)
 +    with open(path, "w") as f:
 +        json.dump(rec, f, indent=2)
++
++
++def valid_only(path, selector, model):
++    """One validation pass of `model` (weights already loaded, no training) at the selector's batch size.
++    Writes and returns {"mrr", "ranks_sha256" (sha256 of the float64 rank list, triple order), "n_ranks", "batch"}:
++    the Molab smoke run compares batch 1 with batch 16 on the same checkpoint (run scripts: -valid_only)."""
++    import hashlib
++    import json
++    rk = selector._ranks(model)
++    out = {"mrr": float(np.mean(1 / rk)),
++           "ranks_sha256": hashlib.sha256(np.ascontiguousarray(rk, dtype="<f8").tobytes()).hexdigest(),
++           "n_ranks": int(rk.size), "batch": selector.batch}
++    with open(path, "w") as f:
++        json.dump(out, f, indent=2)
++    return out
 +
 +
 +def load_learnable(model, path):
@@ -342,11 +359,11 @@
  import torch
  import mmkgc
  from mmkgc.config import Trainer, Tester
-+from mmkgc.config.ValidSelector import ValidSelector, load_learnable, write_record
++from mmkgc.config.ValidSelector import ValidSelector, load_learnable, valid_only, write_record
  from mmkgc.module.model import AdvMixRotatE
  from mmkgc.module.loss import MarginLoss, SigmoidLoss
  from mmkgc.module.strategy import NegativeSampling
-@@ -11,9 +12,13 @@
+@@ -11,9 +12,15 @@
  import os.path as osp
  import os
  import pdb
@@ -357,10 +374,27 @@
      args = get_args()
 +    if (args.skip_test or args.best_ckpt or args.record) and args.select_on != "valid":
 +        sys.exit("-skip_test 1 / -best_ckpt / -record need -select_on valid")
++    if args.valid_only and (not args.record or args.test_only):
++        sys.exit("-valid_only needs -record <json> and no -test_only")
      this_dir = osp.dirname(__file__)
      # change
      data_root = osp.abspath(osp.join(this_dir, '..', '..', 'data', ''))
-@@ -85,17 +90,38 @@
+@@ -62,6 +69,14 @@
+     )
+     # print(kge_score)
+     logger.info(kge_score)
++    if args.valid_only:
++        # [Geometry-MMKG] evaluation protocol: no training, no test; one validation pass of saved weights
++        load_learnable(kge_score, args.valid_only)
++        kge_score.cuda()
++        valid_only(args.record, ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
++                                              max_triples=args.valid_max, seed=args.seed, log=logger.info,
++                                              batch=args.valid_batch), kge_score)
++        sys.exit(0)
+     # pdb.set_trace()
+     # define the loss function
+     model = NegativeSampling(
+@@ -85,17 +100,38 @@
          checkpoint_dir=args.save
      )
  

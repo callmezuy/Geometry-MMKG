@@ -2,7 +2,7 @@ from email.generator import Generator
 import torch
 import mmkgc
 from mmkgc.config import Trainer, Tester
-from mmkgc.config.ValidSelector import ValidSelector, load_learnable, write_record
+from mmkgc.config.ValidSelector import ValidSelector, load_learnable, valid_only, write_record
 from mmkgc.module.model import AdvMixRotatE
 from mmkgc.module.loss import MarginLoss, SigmoidLoss
 from mmkgc.module.strategy import NegativeSampling
@@ -19,6 +19,8 @@ if __name__ == "__main__":
     args = get_args()
     if (args.skip_test or args.best_ckpt or args.record) and args.select_on != "valid":
         sys.exit("-skip_test 1 / -best_ckpt / -record need -select_on valid")
+    if args.valid_only and (not args.record or args.test_only):
+        sys.exit("-valid_only needs -record <json> and no -test_only")
     this_dir = osp.dirname(__file__)
     # change
     data_root = osp.abspath(osp.join(this_dir, '..', '..', 'data', ''))
@@ -67,6 +69,14 @@ if __name__ == "__main__":
     )
     # print(kge_score)
     logger.info(kge_score)
+    if args.valid_only:
+        # [Geometry-MMKG] evaluation protocol: no training, no test; one validation pass of saved weights
+        load_learnable(kge_score, args.valid_only)
+        kge_score.cuda()
+        valid_only(args.record, ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
+                                              max_triples=args.valid_max, seed=args.seed, log=logger.info,
+                                              batch=args.valid_batch), kge_score)
+        sys.exit(0)
     # pdb.set_trace()
     # define the loss function
     model = NegativeSampling(
