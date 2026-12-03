@@ -14,6 +14,7 @@ import numpy as np
 from sklearn.metrics import roc_auc_score
 import copy
 from tqdm import tqdm
+from .ValidSelector import filtered_rank
 
 class Tester(object):
 
@@ -77,7 +78,7 @@ class Tester(object):
 
     def run_link_prediction(self, type_constrain=False, rank_file=None):
         """rank_file: if given, also compute filtered head/tail ranks per test triple in Python
-        (same rule as the C++ tester: strictly lower score is better, other true triples from
+        (half tie rule: 1 + #lower + 0.5 * #equal, other true triples from
         train/valid/test filtered, no type constraint) and write them as CSV
         h_id,r_id,t_id,rank_head,rank_tail for Geometry-MMKG's scripts/compute_metrics.py."""
         self.lib.initTest()
@@ -132,13 +133,7 @@ class Tester(object):
 
     @staticmethod
     def _filtered_rank(score, true_id, true_set):
-        s = np.asarray(score).reshape(-1)
-        v = s[true_id]
-        better = int((s < v).sum())
-        others = [e for e in true_set if e != true_id]
-        if others:
-            better -= int((s[np.asarray(others, dtype=np.int64)] < v).sum())
-        return better + 1
+        return filtered_rank(score, true_id, true_set)
 
     @staticmethod
     def _write_ranks(path, rows, cpp_metrics):
@@ -152,6 +147,10 @@ class Tester(object):
         print(f"Saved {len(rows)} per-triple ranks to {path}")
         print("Rank check  (MRR, MR, H@10, H@3, H@1)  C++: " + ", ".join(f"{x:.6f}" for x in cpp_metrics)
               + "  | Python: " + ", ".join(f"{x:.6f}" for x in py))
+        diff = abs(float(cpp_metrics[0]) - float(py[0]))
+        if diff > 1e-4:
+            print(f"RANK MISMATCH: |MRR C++ - MRR Python| = {diff:.6f} > 1e-4")
+        return diff
 
     def get_best_threshlod(self, score, ans):
         res = np.concatenate([ans.reshape(-1,1), score.reshape(-1,1)], axis = -1)

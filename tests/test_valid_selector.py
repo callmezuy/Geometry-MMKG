@@ -97,5 +97,101 @@ def test_valid_selector():
     print(f"OK: {len(valid)} valid triples, MRR {got:.4f} == brute force; best epoch restored; patience works")
 
 
+def make_data(d, N=120, R=3):
+    rng = np.random.default_rng(0)
+    trip = sorted({(int(rng.integers(N)), int(rng.integers(R)), int(rng.integers(N))) for _ in range(600)})
+    train, valid, test = trip[0::3], trip[1::3], trip[2::3]
+    for n, s in (("train2id.txt", train), ("valid2id.txt", valid), ("test2id.txt", test)):
+        write_split(d, n, s)
+    return N, R
+
+
+def int_toy(N, R):
+    m = ToyKGE(N, R)
+    g = torch.Generator().manual_seed(3)
+    with torch.no_grad():  # small integers -> many exact score ties
+        m.ent.weight.copy_(torch.randint(0, 3, m.ent.weight.shape, generator=g).float())
+        m.rel.weight.copy_(torch.randint(0, 2, m.rel.weight.shape, generator=g).float())
+    return m
+
+
+def test_half_rank():
+    vs = load(PATHS[0])
+    r = vs.filtered_rank(np.array([0.5, 0.2, 0.5, 0.5, 0.9]), 0, {0, 3})
+    assert isinstance(r, float) and r == 2.5, r  # 1 + 1 lower + 0.5 * 1 equal (entity 3 filtered)
+
+
+def test_batched_equals_per_query():
+    vs = load(PATHS[0])
+    with tempfile.TemporaryDirectory() as d:
+        N, R = make_data(d)
+        model = int_toy(N, R)
+        quiet = lambda *_: None
+        a = vs.ValidSelector(d, batch=1, log=quiet)
+        b = vs.ValidSelector(d, batch=7, log=quiet)
+        ra, rb = a._ranks(model), b._ranks(model)
+        assert any(x != int(x) for x in ra), "toy data produced no ties"
+        assert list(ra) == list(rb)
+        assert a.evaluate(model) == b.evaluate(model)
+
+
+def test_record_epochs_are_completed():
+    vs = load(PATHS[0])
+    with tempfile.TemporaryDirectory() as d:
+        N, R = make_data(d)
+        model = ToyKGE(N, R)
+        sel = vs.ValidSelector(d, every=50, log=lambda *_: None)
+        sel.step(model, 49)
+        sel.step(model, 99)
+        rec = sel.record()
+        assert [h[0] for h in rec["history"]] == [50, 100], rec
+        assert rec["best_epoch"] in (50, 100) and rec["every"] == 50
+        assert rec["stopped_early"] is False and rec["n_valid"] == len(sel.triples)
+        assert rec["best_valid_mrr"] == sel.best_mrr
+        path = os.path.join(d, "rec.json")
+        vs.write_record(path, sel, {"epochs": 100})
+        import json
+        got = json.load(open(path))
+        assert got["epochs"] == 100 and got["best_epoch"] == rec["best_epoch"]
+
+
+def test_save_load_learnable():
+    vs = load(PATHS[0])
+    with tempfile.TemporaryDirectory() as d:
+        N, R = make_data(d)
+        model = ToyKGE(N, R)
+        sel = vs.ValidSelector(d, every=5, log=lambda *_: None)
+        sel.step(model, 4)
+        path = os.path.join(d, "best.pt")
+        sel.save_best(path)
+        assert "frozen.weight" not in torch.load(path, weights_only=True)
+        fresh = ToyKGE(N, R)
+        fresh.frozen.weight.data.copy_(model.frozen.weight)
+        vs.load_learnable(fresh, path)
+        q = {"batch_h": torch.arange(N), "batch_t": torch.tensor([3]), "batch_r": torch.tensor([1]),
+             "mode": "head_batch"}
+        assert np.array_equal(model.predict(q), fresh.predict(q))
+        torch.save({"nope.weight": torch.zeros(1)}, path)
+        try:
+            vs.load_learnable(fresh, path)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("unknown key accepted")
+
+
+def test_tester_delegates():
+    for p in PATHS:
+        t = open(os.path.join(os.path.dirname(p), "Tester.py")).read()
+        assert "from .ValidSelector import filtered_rank" in t, p
+        assert "RANK MISMATCH" in t, p
+
+
 if __name__ == "__main__":
     test_valid_selector()
+    test_half_rank()
+    test_batched_equals_per_query()
+    test_record_epochs_are_completed()
+    test_save_load_learnable()
+    test_tester_delegates()
+    print("all tests passed")
