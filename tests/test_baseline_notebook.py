@@ -47,15 +47,40 @@ def test_progress_tail():
         assert out == "l97\nl98\nl99\n"
 
 
+_FILES = ["native-tune/FB15k-237-IMG/control/a/record_a.json", "native-tune/MKG-Y/control/b/record_b.json",
+          "native-tune/FB15k-237-IMG/control/a/train.log"]
+
+
+def _with_module(value, fn):
+    """Run fn with sys.modules['baseline_tune_summary'] = value (None makes the import raise ImportError)."""
+    saved = sys.modules.get("baseline_tune_summary", False)
+    sys.modules["baseline_tune_summary"] = value
+    try:
+        return fn()
+    finally:
+        if saved is False:
+            del sys.modules["baseline_tune_summary"]
+        else:
+            sys.modules["baseline_tune_summary"] = saved
+
+
 def test_summary_fallback_lists_records():
-    saved = sys.modules.pop("baseline_tune_summary", None)
-    files = ["native-tune/FB15k-237-IMG/control/a/record_a.json", "native-tune/MKG-Y/control/b/record_b.json",
-             "native-tune/FB15k-237-IMG/control/a/train.log"]
-    md = bn.summary_md("native", ["FB15k-237-IMG"], ["control"], "tok", list_files=lambda t, p: files)
-    if saved is None:
-        assert "record_a.json" in md and "record_b.json" not in md and "train.log" not in md
-    else:
-        sys.modules["baseline_tune_summary"] = saved
+    md = _with_module(None, lambda: bn.summary_md("native", ["FB15k-237-IMG"], ["control"], "tok",
+                                                  list_files=lambda t, p: _FILES))
+    assert "record_a.json" in md and "record_b.json" not in md and "train.log" not in md
+
+
+def test_summary_uses_summarize_when_present():
+    import types
+    calls, got = [], []
+    fake = types.ModuleType("baseline_tune_summary")
+    fake.summarize = lambda root, b, d, s: calls.append((root, b, d, s)) or {"markdown": f"MD {d} {s}"}
+    with tempfile.TemporaryDirectory() as d:
+        md = _with_module(fake, lambda: bn.summary_md("native", ["FB15k-237-IMG"], ["control", "dstat"], "tok",
+                                                      root=d, list_files=lambda t, p: _FILES,
+                                                      download=lambda t, p, r: got.append(p)))
+        assert calls == [(os.path.join(d, "native-tune"), "native", "FB15k-237-IMG", "control")]
+    assert md == "MD FB15k-237-IMG control" and got == [_FILES[0]]
 
 
 def test_proc_alive_zombie_and_missing():

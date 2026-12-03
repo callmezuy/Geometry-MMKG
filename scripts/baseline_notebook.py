@@ -82,7 +82,7 @@ def summary_md(baseline, datasets, scenarios, token, root=None, list_files=_hf_f
     root = root or os.path.join("/marimo/runs", baseline, "_summary")
     for p in recs:
         download(token, p, root)
-    parts = [bts.summarize(os.path.join(root, f"{baseline}-tune"), baseline, d, s)
+    parts = [bts.summarize(os.path.join(root, f"{baseline}-tune"), baseline, d, s)["markdown"]
              for d in datasets for s in scenarios if s in _cells(baseline, d)]
     return "\n\n".join(parts) or "(không có ô nào để tóm tắt)"
 
