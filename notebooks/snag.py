@@ -75,7 +75,8 @@ def _(REPO_ROOT, mo, os):
     tune_scenarios = mo.ui.multiselect(
         options=sorted({s for v in _cells.values() for s in v}), value=["control"], label="Kịch bản")
     tune_mode = mo.ui.dropdown(options=list(brn.MODES), value="base", label="Chế độ")
-    tune_epochs = mo.ui.number(start=0, stop=100000, value=0, label="Epoch (chỉ chế độ author; 0 = của tác giả)")
+    tune_epochs = mo.ui.number(start=0, stop=100000, value=0,
+                               label="Epoch (chế độ author: bắt buộc, chọn theo giây/epoch ở RESEARCH_PLAN P4.0)")
     tune_dry = mo.ui.checkbox(label="Chỉ liệt kê lệnh (--dry-run)")
     tune_token = mo.ui.text(kind="password", label="HF token (quyền write)", full_width=True)
     tune_btn = mo.ui.run_button(label="▶ Chạy / chạy tiếp tune SNAG")

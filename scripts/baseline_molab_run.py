@@ -11,7 +11,11 @@ The plan comes from scripts/baseline_runs.plan_runs on the run records of the ce
 file is on HF (record JSON; rank file for test / formal). Results are uploaded only after exit code 0 and the done file
 last, so a run killed by the session limit is never counted. Exit code 4 (Python / C++ rank mismatch) stops the queue;
 any other failure uploads nothing for that spec and goes on. MoMoK runs keep a resume state through scripts/momok_hf.py.
-Writes to HF only under <b>-tune/, <b>-e3/, <b>-smoke/. Progress: <RUNS_DIR>/progress.txt, one folder per run.
+Writes to HF only under <b>-tune/, <b>-e3/, <b>-smoke/. Progress: <RUNS_DIR>/progress.txt (refusals, dry-run lines
+prefixed DRY, and always a last line ALLDONE or STOPPED), one folder per run (run_dir). Mode order is enforced per cell
+(plan_cell): nothing after base while a base run is pending, formal only after cell.json, no base / edge / converge once
+cell.json exists. The NativE / SNAG smoke run also compares one validation pass of its checkpoint at -valid_batch 1 and
+16 (-valid_only) and writes "FAIL smoke: batched valid differs" when MRR or ranks differ.
 """
 import argparse
 import json
@@ -114,11 +118,20 @@ def _finish_record(spec, path, argv, commit):
         json.dump(rec, f, indent=1)
 
 
-def upload_run(api, spec, d, argv, commit):
-    """Upload the files of a run that exited 0. False (nothing uploaded) when an expected file is missing."""
+def run_dir(runs_dir, spec):
+    """Local folder of a run: <runs_dir>/<stem> for author / tune / smoke runs, <runs_dir>/<kind>_<stem> for test and
+    formal runs (a test run has the stem of its tune run and must not append to that run's log)."""
+    st = br.stem(spec)
+    return os.path.join(runs_dir, f"{spec.kind}_{st}" if spec.kind in ("test", "formal") else st)
+
+
+def upload_run(api, spec, d, argv, commit, extra=()):
+    """Upload the files of a run that exited 0 (plus extra (local, HF name) files, before the done file). False
+    (nothing uploaded) when an expected file is missing."""
     files = _outputs(spec, d)
     if not all(os.path.exists(p) for p, _ in files):
         return False
+    files = sorted(files + list(extra), key=lambda f: f[1] == os.path.basename(br._done_file(spec)))
     for p, name in files:
         if name.startswith("record_"):
             _finish_record(spec, p, argv, commit)
@@ -134,9 +147,35 @@ def _source_specs(spec):
             for k in ("tune", "author")]
 
 
+def smoke_valid_check(spec, d, execute, cwd, note_):
+    """NativE / SNAG smoke: one validation pass of the smoke checkpoint with -valid_only at -valid_batch 1 and 16.
+    Returns the (local JSON, HF name) pairs to upload, or None when a pass failed (the smoke run is then not done).
+    A FAIL smoke line is written unless MRR and the ranks hash are identical (never tolerated)."""
+    st = br.stem(spec)
+    files, got = [], {}
+    for n in (1, 16):
+        js = os.path.join(d, f"valid_b{n}_{st}.json")
+        argv = br.valid_only_command(spec, {"out_dir": d, "native_dir": d}, n, js)
+        rc = execute(argv, cwd, os.path.join(d, f"valid_b{n}.log"))
+        if rc != 0 or not os.path.exists(js):
+            note_(f"FAIL smoke: batched valid check, -valid_only at -valid_batch {n} exit code {rc} in {st}; "
+                  "nothing uploaded")
+            return None
+        with open(js, encoding="utf-8") as f:
+            got[n] = json.load(f)
+        files.append((js, os.path.basename(js)))
+    a, b = got[1], got[16]
+    if a["mrr"] != b["mrr"] or a["ranks_sha256"] != b["ranks_sha256"]:
+        note_(f"FAIL smoke: batched valid differs (batch 1 MRR {a['mrr']!r}, batch 16 MRR {b['mrr']!r}, ranks "
+              f"{'identical' if a['ranks_sha256'] == b['ranks_sha256'] else 'differ'}) in {st}; report it, do not go on")
+    else:
+        note_(f"smoke: batched valid (16) equals -valid_batch 1 (MRR {a['mrr']!r}, identical ranks) in {st}")
+    return files
+
+
 def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, log=print):
     """Run the pending specs one after the other. execute(argv, cwd, log_path) -> exit code (the process log goes to
-    log_path = <runs_dir>/<stem>/train.log). resume: MoMoK resume hooks (status / restore / start / stop / finished).
+    log_path = run_dir(runs_dir, spec)/train.log). resume: MoMoK resume hooks (status / restore / start / stop / finished).
     Returns [{"stem", "status": done | failed | stopped, "rc"}]; the queue ends after exit code 4."""
     os.makedirs(runs_dir, exist_ok=True)
 
@@ -150,7 +189,7 @@ def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, l
     results = []
     for spec in br.pending(specs, remote):
         st = br.stem(spec)
-        d = os.path.join(runs_dir, st)
+        d = run_dir(runs_dir, spec)
         os.makedirs(d, exist_ok=True)
         paths = {"out_dir": d, "native_dir": d}
         os.makedirs(os.path.join(d, "checkpoint"), exist_ok=True)   # NativE -save target
@@ -170,10 +209,15 @@ def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, l
                 continue
         use_resume = resume is not None and spec.baseline == "momok" and spec.kind != "test"
         if use_resume:
-            state = resume.status(st)
-            note_(f"{st}: resume state {state}")
-            if state == "resume":
-                resume.restore(st, d)
+            try:   # a failed momok_hf call: do not train (a restore may be half done), no backup loop
+                state = resume.status(st)
+                note_(f"{st}: resume state {state}")
+                if state == "resume":
+                    resume.restore(st, d)
+            except Exception as e:
+                note_(f"FAIL {st}: momok_hf status / restore: {e!r}; not run, nothing uploaded")
+                results.append({"stem": st, "status": "failed", "rc": None})
+                continue
             paths["resume"] = os.path.join(d, "resume.pt")
         argv = br.command(spec, paths)
         note_(f"START {st}")
@@ -189,8 +233,15 @@ def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, l
             note_(f"STOPPED queue: Python / C++ rank mismatch (exit 4) in {st}; nothing uploaded, fix before going on")
             results.append({"stem": st, "status": "stopped", "rc": rc})
             break
+        extra = []
+        if rc == 0 and spec.kind == "smoke" and spec.baseline in ("native", "snag") \
+                and all(os.path.exists(p) for p, _ in _outputs(spec, d)):
+            extra = smoke_valid_check(spec, d, execute, cwd, note_)
+            if extra is None:
+                results.append({"stem": st, "status": "failed", "rc": rc})
+                continue
         try:
-            ok = rc == 0 and upload_run(api, spec, d, argv, commit)
+            ok = rc == 0 and upload_run(api, spec, d, argv, commit, extra)
         except Exception as e:   # network down: stop, the done file is uploaded last so nothing looks done
             note_(f"FAIL {st}: upload error {e!r}")
             note_(f"STOPPED queue after an upload error in {st}")
@@ -234,61 +285,76 @@ def prune_cell(api, baseline, dataset, scenario, chosen_tag):
 
 
 def finalize_cell(api, baseline, dataset, scenario, records):
-    """After mode test of a cell: cell.json (chosen config, its epochs, the budget, the tune runs considered) in
+    """After mode test of a cell: cell.json (chosen config, its epochs, the epochs of the official seeds, the budget,
+    the tune runs considered; choice = baseline_tune.final_choice) in
     <b>-e3/<dataset>/<scenario>/, then prune the other checkpoints of the cell."""
     B = bt.BUDGETS[(baseline, dataset)]
     recs = [r for r in records if r["seed"] == br.SEED]
-    final = [r for r in recs if r["epochs"] in (B, 2 * B) or bt.reusable(r, B)]
-    chosen = bt.choose(final)
+    chosen, formal_epochs = bt.final_choice(baseline, recs, B)
     if chosen is None:
         raise ValueError(f"{baseline}/{dataset}/{scenario}: no tune record to choose from")
     cell = {"baseline": baseline, "dataset": dataset, "scenario": scenario, "config_tag": chosen["config_tag"],
-            "lr": chosen["lr"], "axis2": chosen["axis2"], "epochs": chosen["epochs"], "budget": B,
-            "reused": bool(chosen.get("reused")), "tune_runs": sorted({r["config_tag"] for r in recs})}
+            "lr": chosen["lr"], "axis2": chosen["axis2"], "epochs": chosen["epochs"], "formal_epochs": formal_epochs,
+            "budget": B, "reused": bool(chosen.get("reused")), "tune_runs": sorted({r["config_tag"] for r in recs})}
     upload(api, json.dumps(cell, indent=1).encode(), f"{baseline}-e3/{dataset}/{scenario}/cell.json",
            f"{baseline} {dataset} {scenario}: chosen configuration")
     prune_cell(api, baseline, dataset, scenario, chosen["config_tag"])
     return cell
 
 
+def cell_json_path(b, ds, sc):
+    return f"{b}-e3/{ds}/{sc}/cell.json"
+
+
 def plan_cell(b, ds, sc, mode, recs, epochs, remote):
-    """plan_runs of the cell; mode test refuses (ValueError) while an edge or convergence run is still pending, because
-    the choice is final only then."""
+    """plan_runs of the cell, with the order of the modes enforced (ValueError = refusal, the cell is skipped):
+    base / edge / converge refuse once cell.json is on HF (the choice is final); edge / converge / test / formal refuse
+    while a base run is pending; test refuses while an edge or convergence run is pending; formal needs cell.json."""
+    final = cell_json_path(b, ds, sc) in remote
+    if mode in ("base", "edge", "converge") and final:
+        raise ValueError(f"the choice of the cell is final ({cell_json_path(b, ds, sc)} is on HF): mode {mode} would "
+                         "change it; nothing run")
+    if mode in ("edge", "converge", "test", "formal"):
+        open_ = br.pending(br.plan_runs(b, ds, sc, "base", recs), remote)
+        if open_:
+            raise ValueError(f"{len(open_)} base run(s) pending (first {br.stem(open_[0])}); run mode base first")
     if mode == "test":
         for m in ("edge", "converge"):
             open_ = br.pending(br.plan_runs(b, ds, sc, m, recs), remote)
             if open_:
                 raise ValueError(f"choice is not final: {len(open_)} {m} run(s) pending (first {br.stem(open_[0])}); "
                                  f"run mode {m} first")
+    if mode == "formal" and not final:
+        raise ValueError(f"choice is not final: {cell_json_path(b, ds, sc)} is not on HF; run mode test first")
     return br.plan_runs(b, ds, sc, mode, recs, epochs)
 
 
-def plan_cells(api, b, datasets, scenarios, mode, epochs, runs_dir, strict=False, log=print):
-    """[(dataset, scenario, records, specs)] and the remote file set. An HF error in the initial listing ends with
-    FAIL planning + STOPPED (returns None); an error in one cell skips that cell (FAIL line); a planning refusal
-    (ValueError) exits in strict / non-test mode, else skips the cell."""
+def plan_cells(api, b, datasets, scenarios, mode, epochs, runs_dir, log=print):
+    """([(dataset, scenario, records, specs)], remote file set, number of cells refused or failed). An HF error in the
+    initial listing writes FAIL planning and returns None; a planning refusal (ValueError) or an error in one cell
+    writes a FAIL line to progress.txt and skips that cell (never an exit)."""
     try:
         remote = set(api.list_repo_files(RESULTS_REPO, repo_type="dataset"))
     except Exception as e:
         note(runs_dir, f"FAIL planning: {e!r}", log)
-        note(runs_dir, "STOPPED", log)
         return None
-    cells = []
+    cells, refused = [], 0
     for ds in datasets:
         for sc in scenarios:
             if sc not in bt.CELLS[b][ds]:
-                log(f"skip {b}/{ds}/{sc}: not a cell of the plan")
+                note(runs_dir, f"skip {b}/{ds}/{sc}: not a cell of the plan", log)
                 continue
             try:
                 recs = fetch_records(api, b, ds, sc, os.path.join(runs_dir, "_records"))
                 cells.append((ds, sc, recs, plan_cell(b, ds, sc, mode, recs, epochs, remote)))
             except ValueError as e:
-                if strict or mode != "test":
-                    sys.exit(f"{b}/{ds}/{sc}: {e}")
-                note(runs_dir, f"FAIL {b}/{ds}/{sc}: {e}; cell skipped, nothing run, uploaded or pruned", log)
+                refused += 1
+                note(runs_dir, f"FAIL {b}/{ds}/{sc}: mode {mode} refused: {e}; cell skipped, nothing run, uploaded "
+                     "or pruned", log)
             except Exception as e:
+                refused += 1
                 note(runs_dir, f"FAIL {b}/{ds}/{sc}: planning: {e!r}; cell skipped", log)
-    return cells, remote
+    return cells, remote, refused
 
 
 def run_cell(api, execute, b, ds, sc, mode, recs, specs, runs_dir, repo_root, cwd=None, resume=None, prepare_fn=None,
@@ -335,8 +401,10 @@ def reuse_check(api, dataset, scenario, runs_dir, ties_fn, fetch_fn=fetch, log=p
     tv, tt = ties_fn(entry, d)
     rec.update(ties_valid=int(tv), ties_test=int(tt))
     if tv or tt:
-        rerun = "mode author" if scenario == "control" else "mode base"
-        note(runs_dir, f"FAIL reuse-check {scenario}: {tv + tt} ties — not reusable; {rerun} will rerun it", log)
+        B = bt.BUDGETS.get((b, dataset))
+        rerun = (f"mode base will run the author point at {B} epochs" if B is not None
+                 else "mode author will rerun it")
+        note(runs_dir, f"FAIL reuse-check {scenario}: {tv + tt} ties — not reusable; {rerun}", log)
         return False
     local = os.path.join(d, os.path.basename(path))
     with open(local, "w", encoding="utf-8") as f:
@@ -359,48 +427,62 @@ def native_ties_fn(api, repo_root, data_name_of):
 # ---- dry run -----------------------------------------------------------------------------------------------------
 
 def estimate_seconds(spec, records):
-    """seconds per epoch of the records of the same baseline and dataset, times the epochs of the spec."""
+    """seconds per epoch of the author / tune records (<b>-tune/) of the same baseline and dataset, times the epochs
+    of the spec; None (unknown) without such a record. Smoke records (2 epochs, valid every epoch) never count."""
     rates = [r["seconds"] / r["epochs"] for r in records if r.get("baseline") == spec.baseline
-             and r.get("dataset") == spec.dataset and r.get("seconds") and r.get("epochs")]
+             and r.get("dataset") == spec.dataset and r.get("kind", "tune") in ("author", "tune")
+             and r.get("seconds") and r.get("epochs")]
     return spec.epochs * sum(rates) / len(rates) if rates else None
 
 
 def dry_run(specs, records, remote_files, runs_dir, out=print):
-    """Print every pending command with its estimated duration; run and upload nothing. Returns the count."""
+    """Write every pending command with its estimated duration (two lines prefixed DRY per run, through out = note
+    in main, so they reach progress.txt); run and upload nothing. Returns the count."""
     todo = br.pending(specs, remote_files)
     for spec in todo:
-        d = os.path.join(runs_dir, br.stem(spec))
+        d = run_dir(runs_dir, spec)
         argv = br.command(spec, {"out_dir": d, "native_dir": d, "ckpt_in": os.path.join(d, f"ckpt_{br.stem(spec)}.pt")})
         if spec.kind == "test":
             est = "evaluation only"
         else:
             s = estimate_seconds(spec, records)
             est = "unknown" if s is None else f"{s / 3600:.1f} h" + ("  WARN > 11 h" if s > WARN_SECONDS else "")
-        out(f"{br.stem(spec)} [{spec.kind}]  estimate: {est}\n  {' '.join(argv)}")
+        out(f"DRY {br.stem(spec)} [{spec.kind}]  estimate: {est}")
+        out(f"DRY   {' '.join(argv)}")
     return len(todo)
 
 
 # ---- Molab environment ---------------------------------------------------------------------------------------------
 
 def run_process(argv, cwd, log_path):
+    """Run argv with its output in log_path, a fresh file per attempt (the previous attempt's log, if any, is kept as
+    <name>.prev.log), so an upload never carries the log of an earlier failed attempt."""
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "HF_HUB_DISABLE_XET": "1"}
     argv = [sys.executable if argv[0] == "python" else argv[0]] + list(argv[1:])
-    with open(log_path, "a", encoding="utf-8") as f:
+    if os.path.exists(log_path):
+        os.replace(log_path, os.path.splitext(log_path)[0] + ".prev.log")
+    with open(log_path, "w", encoding="utf-8") as f:
         return subprocess.run(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env).returncode
 
 
 class MomokResume:
     """The resume protocol of scripts/momok_hf.py (private repo callmezuy/momok-resume), run name = stem."""
 
-    def __init__(self, repo_root, runs_dir):
+    def __init__(self, repo_root, runs_dir, run=subprocess.run, popen=subprocess.Popen):
         self.script = os.path.join(repo_root, "scripts", "momok_hf.py")
         self.runs_dir = runs_dir
         self.proc = None
         self.stop_file = None
+        self.run, self.popen = run, popen
 
     def _hf(self, *args):
+        """momok_hf.py <args>; RuntimeError on a non-zero exit code (its stderr is in <runs_dir>/hf.log)."""
+        os.makedirs(self.runs_dir, exist_ok=True)
         with open(os.path.join(self.runs_dir, "hf.log"), "a") as lg:
-            return subprocess.run([sys.executable, self.script, *args], stdout=subprocess.PIPE, stderr=lg, text=True)
+            r = self.run([sys.executable, self.script, *args], stdout=subprocess.PIPE, stderr=lg, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"momok_hf.py {args[0]} exited with code {r.returncode} (see hf.log)")
+        return r
 
     def status(self, run):
         out = self._hf("status", run).stdout.strip().splitlines()
@@ -415,7 +497,7 @@ class MomokResume:
         if os.path.exists(self.stop_file):
             os.remove(self.stop_file)
         lg = open(os.path.join(self.runs_dir, "hf.log"), "a")
-        self.proc = subprocess.Popen([sys.executable, self.script, "backup", run, d, self.stop_file], stdout=lg, stderr=lg)
+        self.proc = self.popen([sys.executable, self.script, "backup", run, d, self.stop_file], stdout=lg, stderr=lg)
 
     def stop(self):
         if self.proc is not None:
@@ -490,6 +572,7 @@ def prepare(baseline, dataset, scenario, repo_root, data_root, momok_dir):
 
 
 def main_reuse_check(api, a, b, repo_root, runs_dir, momok_dir, data_root):
+    """Returns the exit code; main writes the last line (ALLDONE / STOPPED)."""
     rc = 0
     try:
         setup(b, repo_root, momok_dir)
@@ -508,18 +591,69 @@ def main_reuse_check(api, a, b, repo_root, runs_dir, momok_dir, data_root):
     except Exception as e:
         note(runs_dir, f"FAIL setup / reuse-check: {e!r}")
         rc = 1
-    note(runs_dir, "ALLDONE" if rc == 0 else "STOPPED")
     return rc
 
 
-def main(argv=None):
+def _hf_api():
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        raise RuntimeError("HF_TOKEN is not set: enter the token in the notebook and launch again")
+    from huggingface_hub import HfApi
+    return HfApi(token=token)
+
+
+def _run(a, b, repo_root, runs_dir, momok_dir, data_root, make_api):
+    """The work of main. Returns (exit code, last line): ALLDONE when the queue went through (refused / failed
+    cells have their FAIL lines and give exit code 1), STOPPED when it ended early."""
+    if a.mode == "reuse-check":
+        if b != "native" or any(ds != "FB15k-237-IMG" for ds in a.datasets):
+            note(runs_dir, "FAIL reuse-check: only NativE on FB15k-237-IMG has old runs to check; nothing run")
+            return 2, "STOPPED"
+        if a.dry_run:
+            for ds in a.datasets:
+                for sc in a.scenarios:
+                    if (b, ds, sc) in rr.REUSED:
+                        note(runs_dir, f"DRY would check {rr.REUSED[(b, ds, sc)]['name']} (ties on valid and test of "
+                             "the old checkpoint)")
+                    else:
+                        note(runs_dir, f"DRY skip reuse-check {ds}/{sc}: no old run")
+            return 0, "ALLDONE"
+    api = make_api()
+    if a.mode == "reuse-check":
+        rc = main_reuse_check(api, a, b, repo_root, runs_dir, momok_dir, data_root)
+        return rc, "ALLDONE" if rc == 0 else "STOPPED"
+    planned = plan_cells(api, b, a.datasets, a.scenarios, a.mode, a.epochs, runs_dir)
+    if planned is None:
+        return 1, "STOPPED"
+    cells, remote, refused = planned
+    if a.dry_run:
+        known = [r for ds in a.datasets for r in fetch_records(api, b, ds, None, os.path.join(runs_dir, "_records"))]
+        out = lambda m: note(runs_dir, m)  # noqa: E731
+        n = sum(dry_run(specs, known, remote, runs_dir, out=out) for _, _, _, specs in cells)
+        note(runs_dir, f"DRY {n} pending runs; nothing was run or uploaded")
+        return (1 if refused else 0), "ALLDONE"
+    rc = 1 if refused else 0
+    if any(br.pending(specs, remote) for _, _, _, specs in cells):   # nothing pending: no build, no download
+        setup(b, repo_root, momok_dir)
+    resume = MomokResume(repo_root, runs_dir) if b == "momok" else None
+    prep = lambda ds, sc: prepare(b, ds, sc, repo_root, data_root, momok_dir)  # noqa: E731
+    for ds, sc, recs, specs in cells:
+        st = run_cell(api, run_process, b, ds, sc, a.mode, recs, specs, runs_dir, repo_root,
+                      cwd_of(b, repo_root, momok_dir), resume, prep)
+        if st == "stop":
+            return STOP_RC, "STOPPED"
+    return rc, "ALLDONE"
+
+
+def main(argv=None, make_api=_hf_api):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("baseline", choices=BASELINES)
     ap.add_argument("--datasets", nargs="+", required=True, choices=sorted(bt.CELLS["native"]))
     ap.add_argument("--scenarios", nargs="+", required=True)
     ap.add_argument("--mode", required=True, choices=br.MODES + ("reuse-check",))
-    ap.add_argument("--epochs", type=int, default=None, help="author mode: override the authors' epochs")
-    ap.add_argument("--dry-run", action="store_true", help="print the pending commands and estimates, run nothing")
+    ap.add_argument("--epochs", type=int, default=None,
+                    help="author mode: override the authors' epochs (required for SNAG, see RESEARCH_PLAN P4.0)")
+    ap.add_argument("--dry-run", action="store_true", help="list the pending commands and estimates, run nothing")
     a = ap.parse_args(argv)
     os.environ.setdefault("PYTHONUNBUFFERED", "1")   # every subprocess and our own HF uploads
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
@@ -528,38 +662,8 @@ def main(argv=None):
     runs_dir = os.environ.get("RUNS_DIR", f"/marimo/runs/{b}")
     momok_dir = os.environ.get("MOMOK_DIR", "/marimo/baselines/MoMoK")
     data_root = os.environ.get("DATA_ROOT", "/marimo/data")
-    if a.mode == "reuse-check":
-        if b != "native" or any(ds != "FB15k-237-IMG" for ds in a.datasets):
-            sys.exit("reuse-check: only NativE on FB15k-237-IMG has old runs to check")
-        if a.dry_run:
-            for ds in a.datasets:
-                for sc in a.scenarios:
-                    print(f"would check {rr.REUSED[(b, ds, sc)]['name']} (ties on valid and test of the old checkpoint)")
-            return 0
-    from huggingface_hub import HfApi
-    api = HfApi(token=os.environ["HF_TOKEN"])
-    if a.mode == "reuse-check":
-        return main_reuse_check(api, a, b, repo_root, runs_dir, momok_dir, data_root)
-    planned = plan_cells(api, b, a.datasets, a.scenarios, a.mode, a.epochs, runs_dir, strict=a.dry_run)
-    if planned is None:
-        return 1
-    cells, remote = planned
-    if a.dry_run:
-        known = [r for ds in a.datasets for r in fetch_records(api, b, ds, None, os.path.join(runs_dir, "_records"))]
-        n = sum(dry_run(specs, known, remote, runs_dir) for _, _, _, specs in cells)
-        print(f"{n} pending runs; nothing was run or uploaded")
-        return 0
-    rc, final = 0, "ALLDONE"
     try:
-        setup(b, repo_root, momok_dir)
-        resume = MomokResume(repo_root, runs_dir) if b == "momok" else None
-        prep = lambda ds, sc: prepare(b, ds, sc, repo_root, data_root, momok_dir)  # noqa: E731
-        for ds, sc, recs, specs in cells:
-            st = run_cell(api, run_process, b, ds, sc, a.mode, recs, specs, runs_dir, repo_root,
-                          cwd_of(b, repo_root, momok_dir), resume, prep)
-            if st == "stop":
-                rc, final = STOP_RC, "STOPPED"
-                break
+        rc, final = _run(a, b, repo_root, runs_dir, momok_dir, data_root, make_api)
     except Exception as e:
         note(runs_dir, f"FAIL setup / queue: {e!r}")
         rc, final = 1, "STOPPED"

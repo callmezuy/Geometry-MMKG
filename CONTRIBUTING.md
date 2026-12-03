@@ -157,16 +157,18 @@ Máy tune của ba baseline (thiết kế: `docs/superpowers/specs/2026-12-03-ba
 Thứ tự chế độ (mỗi bước xong rồi mới sang bước sau):
 
 1. `smoke`: kiểm máy trên MKG-Y Control, cho từng baseline.
-2. `reuse-check` (chỉ NativE, FB15k-237-IMG Control và +D mean): tính lại hạng nửa của hai lần chạy cũ; không có bằng điểm thì tái dùng, có thì chạy lại điểm config gốc.
-3. `author`: các lần config gốc còn thiếu (NativE MKG-Y và VRD-Trans; SNAG cả ba bộ; MoMoK VRD-Trans là lần 7, đang chạy riêng).
+2. `reuse-check` (chỉ NativE, FB15k-237-IMG Control và +D mean; có trong ô chọn chế độ của `notebooks/native.py`): tính lại hạng nửa của hai lần chạy cũ; không có bằng điểm thì tái dùng, có thì chế độ `base` chạy điểm config gốc với B epoch (B của FB15k-237-IMG đã biết).
+3. `author`: các lần config gốc còn thiếu (NativE MKG-Y và VRD-Trans; SNAG cả ba bộ; MoMoK VRD-Trans là lần 7, đang chạy riêng). Chế độ này không chạy gì khi cặp (baseline, bộ) đã có B trong `BUDGETS`, hoặc khi đã có bản ghi config gốc seed 42 của ô (bất kể số epoch).
 4. **Ghi B**: B của cặp (baseline, bộ) vào `BUDGETS` trong `scripts/baseline_tune.py` **và** vào RESEARCH_PLAN P4.0, **trong cùng một commit, trước mọi lần chạy `base` của cặp đó**.
-5. `base` (lưới gốc) → `edge` (mở rộng biên) → `converge` (chạy lại với 2B nếu epoch tốt nhất nằm trong 10% cuối) → `test` (chấm test một lần cho cấu hình được chọn, seed 42) → `formal` (seed 43, 44 trên FB15k-237-IMG và VRD-Trans).
+5. `base` (lưới gốc) → `edge` (mở rộng biên) → `converge` (chạy lại với 2B nếu epoch tốt nhất nằm trong 10% cuối) → `test` (chấm test một lần cho cấu hình được chọn, seed 42; ghi `cell.json`) → `formal` (seed 43, 44 trên FB15k-237-IMG và VRD-Trans).
 
-**SNAG `author`:** chạy `--dry-run` trước, với giây/epoch của lần `smoke`. `--epochs` = 8000 nếu ước lượng dưới 11 giờ, không thì giá trị lớn nhất trong {500, 1000, 2000, 4000, 8000} vừa dưới 11 giờ. Lần chạy nào ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
+Máy tự giữ thứ tự này cho từng ô và từ chối (một dòng `FAIL ... refused` trong `progress.txt`, ô đó bị bỏ qua, không chạy gì): `edge` / `converge` / `test` / `formal` khi còn lần `base` chưa xong; `test` khi còn lần `edge` / `converge` chưa xong; `formal` khi chưa có `cell.json` của ô trên HF; `base` / `edge` / `converge` khi `cell.json` đã có (lựa chọn đã chốt). Lựa chọn cuối chỉ xét các điểm lưới với B epoch (lần config gốc tái dùng được tính là điểm config gốc với B) và lần chạy lại 2B của cấu hình chọn khi luật hội tụ áp cho nó; một lần config gốc dài 2B chỉ được tính là lần chạy lại đó khi cấu hình chọn chính là config gốc và luật hội tụ áp. Mọi dòng từ chối, các dòng `DRY` của `--dry-run`, và dòng cuối `ALLDONE` / `STOPPED` đều nằm trong `progress.txt`; ô tiến độ của notebook còn hiện mấy dòng cuối của `run_<baseline>.out` (lỗi tham số, traceback).
+
+**SNAG `author`:** bắt buộc nhập số epoch (ô "Epoch" của notebook; để 0 thì máy từ chối, không tự hiểu là 8000). Chọn từ giây/epoch đo được ghi ở RESEARCH_PLAN P4.0, cộng thời gian chấm valid: 8000 nếu tổng dưới 11 giờ, không thì giá trị lớn nhất trong {500, 1000, 2000, 4000} vừa dưới 11 giờ. Ước lượng của `--dry-run` chỉ dùng bản ghi `author` / `tune` trong `<baseline>-tune/` (không dùng lần `smoke`: 2 epoch, chấm valid mỗi epoch); chưa có bản ghi nào thì ghi "unknown". Lần chạy nào ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
 
 **Kiểm `smoke`:**
 - Mọi baseline: trong `<baseline>-smoke/` có đủ bản ghi JSON, checkpoint và file rank. **MoMoK chỉ kiểm bước này**: nó đã dùng luật nửa hạng trong `get_protocol_metrics`, không có rank C++ và không có cờ chấm valid theo lô, nên hai kiểm tra dưới không áp dụng.
 - Chỉ NativE / SNAG: log có dòng `Rank check` và không có `mismatch` (rank C++ và rank Python lệch quá 1e-4 MRR thì script thoát với mã 4 và hàng đợi dừng; không tự nới ngưỡng).
-- Chỉ NativE / SNAG: MRR valid chấm theo lô (mặc định 16) bằng đúng MRR chấm từng câu (batch 1: `-valid_batch 1` với NativE / SNAG) trên cùng checkpoint. Lệch thì báo, không tiếp tục.
+- Chỉ NativE / SNAG: chế độ `smoke` tự kiểm chấm valid theo lô: sau lần chạy 2 epoch, máy chấm valid một lần trên checkpoint đó bằng `-valid_only` với `-valid_batch 1` và `-valid_batch 16`, đưa hai file `valid_b1_*.json`, `valid_b16_*.json` lên `<baseline>-smoke/`. MRR hoặc hạng khác nhau thì `progress.txt` có dòng `FAIL smoke: batched valid differs (...)`: báo lại, không tiếp tục.
 
 Không sửa lưới, thang, B hay seed trong notebook. Xong mỗi ô, báo lại cho chủ repo; bảng và phán quyết (luật đọc: `RESEARCH_PLAN.md` mục 3.2 điểm 5) do chủ repo chạy.

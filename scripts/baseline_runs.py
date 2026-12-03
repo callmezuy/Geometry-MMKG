@@ -3,7 +3,8 @@ Run specs of the baselines NativE, SNAG and MoMoK: names, Hugging Face paths, th
 of each mode and the pending filter. Pure Python (no torch); the tuning rules live in scripts/baseline_tune.py.
 
 A run is a RunSpec (baseline, dataset, scenario, lr, axis2, epochs, seed, kind):
-  author  the authors' configuration, seed 42, epochs = author_epochs (or an override); control scenario only
+  author  the authors' configuration, seed 42, epochs = author_epochs (or an override; SNAG: override required);
+          control scenario only, and only while the budget is unknown and no author record of the cell exists
   tune    one grid / edge / convergence point, seed 42, skip_test 1 (no test metric, no rank file)
   test    the chosen configuration, no training: -test_only on the checkpoint of its seed-42 tune run
   formal  the chosen configuration at the official seeds 43 / 44 (valid selection, test once, rank file)
@@ -138,6 +139,21 @@ def command(spec, paths):
     return cmd
 
 
+def valid_only_command(spec, paths, batch, out_json):
+    """NativE / SNAG: argv of one validation pass (-valid_only: no training, no test) of the checkpoint the run saved
+    (<out_dir>/ckpt_<stem>.pt) at -valid_batch batch; the JSON {"mrr", "ranks_sha256", ...} goes to out_json. The
+    smoke run compares batch 1 with batch 16 (spec 5.7)."""
+    if spec.baseline not in ("native", "snag"):
+        raise ValueError(f"{spec.baseline}: no -valid_only flag")
+    st = stem(spec)
+    drop = ("-skip_test=", "-best_ckpt=", "-rank_file=", "-record=", "-test_only=", "-exp_id=")
+    cmd = [a for a in command(spec, paths) if not a.startswith(drop)]
+    if spec.baseline == "snag":
+        cmd.append(f"-exp_id={st}-valid_b{batch}")
+    return cmd + [f"-valid_only={os.path.join(paths['out_dir'], f'ckpt_{st}.pt')}", f"-valid_batch={batch}",
+                  f"-record={out_json}"]
+
+
 def _budget(baseline, dataset):
     B = bt.BUDGETS.get((baseline, dataset))
     if B is None:
@@ -145,27 +161,34 @@ def _budget(baseline, dataset):
     return B
 
 
-def _grid_records(records, B):
-    """Records that belong to the grid at budget B: trained for B epochs, or a reusable author run."""
-    return [r for r in records if r["epochs"] == B or bt.reusable(r, B)]
-
-
 def _spec(b, dataset, scenario, lr, a2, epochs, kind, seed=SEED):
     return RunSpec(b, dataset, scenario, lr, a2, epochs, seed, kind)
 
 
+SNAG_AUTHOR_EPOCHS = ("SNAG author mode needs an explicit --epochs N (the notebook's 0 does not mean 8000): take the "
+                      "seconds per epoch measured in RESEARCH_PLAN P4.0 plus the valid time; N = 8000 if the run fits "
+                      "under 11 h, else the largest of 500, 1000, 2000, 4000 that fits under 11 h")
+
+
 def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
     """Runs of one cell for one mode. records: the run records of the cell (dicts with baseline, lr, axis2, epochs,
-    seed, best_epoch, best_valid_mrr, stopped_early and optionally reused). base: the lr x axis-2 grid at the budget
-    (the author point is skipped when a reusable author record exists); edge: edge-rule points; converge: the
-    doubled-budget rerun of the chosen point; test: the chosen configuration tested once from its seed-42
-    checkpoint ([] when the choice is a reused run: its rank file already exists); formal: the chosen configuration
-    at the official seeds."""
+    seed, best_epoch, best_valid_mrr, stopped_early and optionally kind, reused). author: the author point, only
+    while the budget of (baseline, dataset) is unknown and no seed-42 author-configuration record exists (any epochs);
+    SNAG needs an explicit epochs. base: the lr x axis-2 grid at the budget (the author point is skipped when a
+    reusable author record exists); edge: edge-rule points; converge: the doubled-budget rerun of the grid choice;
+    test: the final choice (baseline_tune.final_choice) tested once from its seed-42 checkpoint ([] when the choice
+    is a reused run: its rank file already exists); formal: the final choice at the official seeds, epochs B (2B when
+    the choice is the convergence rerun)."""
     spec = bt.SPECS[baseline]
     if mode == "author":
         if scenario != "control":
             return []
         lr, a2 = spec["author"]
+        if (baseline, dataset) in bt.BUDGETS or any(
+                r["seed"] == SEED and bt._same(r["lr"], lr) and bt._same(r["axis2"], a2) for r in records):
+            return []
+        if baseline == "snag" and not epochs:
+            raise ValueError(SNAG_AUTHOR_EPOCHS)
         return [_spec(baseline, dataset, scenario, lr, a2, epochs or spec["author_epochs"], "author")]
     if mode == "smoke":
         lr, a2 = spec["author"]
@@ -174,7 +197,7 @@ def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
         raise ValueError(f"unknown mode {mode!r}")
     B = _budget(baseline, dataset)
     records = [r for r in records if r["seed"] == SEED]   # tune records only: formal seeds are never chosen
-    grid = _grid_records(records, B)
+    grid = bt.grid_records(records, B)
     if mode == "base":
         skip_author = any(bt.reusable(r, B) for r in records)
         out = []
@@ -197,17 +220,13 @@ def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
             return []
         n = bt.convergence_rerun(chosen, records, B)
         return [] if n is None else [_spec(baseline, dataset, scenario, chosen["lr"], chosen["axis2"], n, "tune")]
-    # test / formal: the final choice over the budget runs, the doubled reruns and the reused run
-    final = [r for r in records if r["epochs"] in (B, 2 * B) or bt.reusable(r, B)]
-    chosen = bt.choose(final)
+    # test / formal: the final choice (grid points, reusable author runs and the convergence rerun of the grid choice)
+    chosen, ep = bt.final_choice(baseline, records, B)
     if chosen is None:
         return []
-    reused = bool(chosen.get("reused"))
-    # official seeds use B (or 2B after a convergence rerun); an author run of any other length counts as B
-    ep = chosen["epochs"] if chosen["epochs"] in (B, 2 * B) and not reused else B
     if mode == "test":
-        return [] if reused else [_spec(baseline, dataset, scenario, chosen["lr"], chosen["axis2"],
-                                                 chosen["epochs"], "test")]
+        return [] if chosen.get("reused") else [_spec(baseline, dataset, scenario, chosen["lr"], chosen["axis2"],
+                                                      chosen["epochs"], "test")]
     return [_spec(baseline, dataset, scenario, chosen["lr"], chosen["axis2"], ep, "formal", seed)
             for seed in bt.OFFICIAL_SEEDS[dataset]]
 

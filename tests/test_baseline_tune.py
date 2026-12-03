@@ -140,6 +140,70 @@ def test_convergence_rerun():
     assert bt.convergence_rerun(rec(451), [rec(451)], 500) == 1000
 
 
+def _nrec(lr, a2, epochs, best_epoch, mrr, kind="tune", **kw):
+    r = {"baseline": "native", "lr": lr, "axis2": a2, "epochs": epochs, "best_epoch": best_epoch,
+         "best_valid_mrr": mrr, "stopped_early": False, "seed": 42, "kind": kind}
+    r.update(kw)
+    return r
+
+
+def _grid500(best=(3e-4, 8), best_epoch=300, author_best_epoch=300):
+    out = []
+    for lr in (3e-5, 1e-4, 3e-4):
+        for m in (4, 8):
+            be = author_best_epoch if (lr, m) == (1e-4, 4) else best_epoch
+            out.append(_nrec(lr, m, 500, be, 0.30 if (lr, m) == best else 0.20))
+    return out
+
+
+def test_final_pool_excludes_non_reusable_author_2b_run():
+    """Reviewer's probe: NativE MKG-Y, B 500, author run of 1000 epochs with best epoch 700 (not reusable) and the
+    highest valid MRR; grid best (3e-4, 8) at epoch 300 -> no convergence rerun, the author run is not in the pool."""
+    author = _nrec(1e-4, 4, 1000, 700, 0.99, kind="author")
+    recs = _grid500() + [author]
+    top = bt.choose(bt.grid_records(recs, 500))
+    assert (top["lr"], top["axis2"]) == (3e-4, 8)
+    assert bt.convergence_rerun(top, recs, 500) is None
+    pool = bt.final_pool("native", recs, 500)
+    assert not any(r is author for r in pool) and len(pool) == 6
+    chosen, ep = bt.final_choice("native", recs, 500)
+    assert (chosen["lr"], chosen["axis2"], chosen["epochs"], ep) == (3e-4, 8, 500, 500)
+
+
+def test_final_pool_author_2b_run_is_the_rerun_of_the_author_point():
+    # the grid choice is the author point (tune run at B, best epoch 480 > 0.9 B): the author run of 2B epochs counts
+    # as its convergence rerun, so no new converge run, and it is in the final pool (formal epochs 2B when chosen)
+    author = _nrec(1e-4, 4, 1000, 700, 0.35, kind="author")
+    recs = _grid500(best=(1e-4, 4), author_best_epoch=480) + [author]
+    top = bt.choose(bt.grid_records(recs, 500))
+    assert (top["lr"], top["axis2"], top["epochs"]) == (1e-4, 4, 500)
+    assert bt.convergence_rerun(top, recs, 500) is None
+    assert any(r is author for r in bt.final_pool("native", recs, 500))
+    chosen, ep = bt.final_choice("native", recs, 500)
+    assert chosen is author and ep == 1000
+    # same author run, but the rule does not fire for the author point (best 300): not the rerun, not in the pool
+    recs = _grid500(best=(1e-4, 4), author_best_epoch=300) + [author]
+    assert not any(r is author for r in bt.final_pool("native", recs, 500))
+    # a reusable author run of 2B (best 480 <= B) stands for the author point at B and, the rule firing, is its rerun
+    reus = _nrec(1e-4, 4, 1000, 480, 0.35, kind="author", reused=True)
+    recs = [r for r in _grid500() if (r["lr"], r["axis2"]) != (1e-4, 4)] + [reus]
+    assert bt.convergence_rerun(bt.choose(bt.grid_records(recs, 500)), recs, 500) is None
+    chosen, ep = bt.final_choice("native", recs, 500)
+    assert chosen is reus and ep == 1000 and sum(r is reus for r in bt.final_pool("native", recs, 500)) == 1
+    # reusable author run of 2B whose best epoch is early: the author point at B, formal epochs B
+    reus = dict(reus, best_epoch=300)
+    recs = [r for r in _grid500() if (r["lr"], r["axis2"]) != (1e-4, 4)] + [reus]
+    chosen, ep = bt.final_choice("native", recs, 500)
+    assert chosen is reus and ep == 500
+
+
+def test_final_pool_seed42_only_and_empty():
+    assert bt.final_pool("native", [], 500) == [] and bt.final_choice("native", [], 500) == (None, None)
+    recs = _grid500() + [_nrec(3e-5, 4, 500, 300, 0.99, seed=43)]
+    chosen, _ = bt.final_choice("native", recs, 500)
+    assert chosen["seed"] == 42 and (chosen["lr"], chosen["axis2"]) == (3e-4, 8)
+
+
 def test_reusable():
     r = {"baseline": "momok", "seed": 42, "lr": 5e-4, "axis2": 1e-4, "best_epoch": 600}
     assert bt.reusable(r, 1000) is True

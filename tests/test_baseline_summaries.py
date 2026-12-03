@@ -87,6 +87,24 @@ def test_tune_summary_rerun_and_no_budget():
         assert out["runs"] == []
 
 
+def test_tune_summary_probe_author_2b_run_not_chosen():
+    """NativE MKG-Y with B = 500: a non-reusable author run of 1000 epochs (best epoch 700) is listed but never
+    chosen; the grid choice at epoch 300 has no convergence rerun."""
+    key = ("native", "MKG-Y")
+    bt.BUDGETS[key] = 500
+    try:
+        with tempfile.TemporaryDirectory() as root:
+            for lr in (3e-5, 1e-4, 3e-4):
+                for m in (4, 8):
+                    put_record(root, rec(lr, m, 500, 0.30 if (lr, m) == (3e-4, 8) else 0.2, 300, dataset="MKG-Y"))
+            put_record(root, rec(1e-4, 4, 1000, 0.99, 700, dataset="MKG-Y", kind="author"))
+            out = bts.summarize(root, "native", "MKG-Y", "control")
+            assert len(out["runs"]) == 7 and out["rerun"] is None
+            assert (out["chosen"]["lr"], out["chosen"]["axis2"], out["chosen"]["epochs"]) == (3e-4, 8, 500)
+    finally:
+        del bt.BUDGETS[key]
+
+
 # ---------------------------------------------------------------- reading rule
 def test_read_c2_branches():
     assert e5.read_c2("equal", "equal") == "C2 extends"
@@ -120,6 +138,33 @@ def put_cell(root, baseline, ds, sc, gain, seeds, reused=False, seed_offset=0):
             write_ranks(os.path.join(root, rel), rh, rt)
         else:
             write_ranks(os.path.join(e3dir, f"ranks_{baseline}_{ds}_{sc}_{tag}_seed{s}.csv"), rh, rt)
+
+
+def test_e5_seed42_uses_chosen_run_epochs():
+    """A chosen author run of 8000 epochs with B 2000: the seed-42 test rank file carries the run's own epochs
+    (tag -ep8000, as the runner's test spec), seeds 43 / 44 the official epochs (B)."""
+    with tempfile.TemporaryDirectory() as root:
+        e3dir = os.path.join(root, "snag-e3", "FB15k-237-IMG", "control")
+        cell = {"baseline": "snag", "dataset": "FB15k-237-IMG", "scenario": "control",
+                "config_tag": "lr0.0001-m12-ep8000", "lr": 1e-4, "axis2": 12, "epochs": 8000, "budget": 2000,
+                "reused": False, "tune_runs": ["lr0.0001-m12-ep8000"]}
+        write_json(os.path.join(e3dir, "cell.json"), cell)
+        names = {42: "lr0.0001-m12-ep8000", 43: "lr0.0001-m12", 44: "lr0.0001-m12"}
+        for sd, tag in names.items():
+            rh, rt = ranks(1.0, seed=sd)
+            write_ranks(os.path.join(e3dir, f"ranks_snag_FB15k-237-IMG_control_{tag}_seed{sd}.csv"), rh, rt)
+        found, _, problems = e5.rank_paths(root, "snag", "FB15k-237-IMG", "control")
+        assert problems == [] and sorted(found) == [42, 43, 44], problems
+        assert found[42].endswith("lr0.0001-m12-ep8000_seed42.csv") and found[43].endswith("lr0.0001-m12_seed43.csv")
+        # cell.json with formal_epochs 2B (the choice is the convergence rerun): seeds 43 / 44 at 4000
+        write_json(os.path.join(e3dir, "cell.json"), dict(cell, config_tag="lr0.0001-m12-ep4000", epochs=4000,
+                                                          formal_epochs=4000))
+        for sd in (42, 43, 44):
+            rh, rt = ranks(1.0, seed=sd)
+            write_ranks(os.path.join(e3dir, f"ranks_snag_FB15k-237-IMG_control_lr0.0001-m12-ep4000_seed{sd}.csv"),
+                        rh, rt)
+        found, _, problems = e5.rank_paths(root, "snag", "FB15k-237-IMG", "control")
+        assert problems == [] and all(found[sd].endswith(f"-ep4000_seed{sd}.csv") for sd in (42, 43, 44))
 
 
 def test_e5_verdicts_equal_pair_stats():

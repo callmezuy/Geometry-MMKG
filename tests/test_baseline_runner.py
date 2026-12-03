@@ -341,17 +341,23 @@ def _grid_recs(best=(3e-5, 4)):
     return recs
 
 
+def _remote(recs, extra=()):
+    """HF file set holding the done file (record) of every tune record, plus extra paths."""
+    out = {br._done_file(br.RunSpec("native", DS, "control", r["lr"], r["axis2"], r["epochs"], 42, "tune")) for r in recs}
+    return out | set(extra)
+
+
 def test_mode_test_refuses_while_edge_pending():
     recs = _grid_recs()
     try:
-        mr.plan_cell("native", DS, "control", "test", recs, None, set())
+        mr.plan_cell("native", DS, "control", "test", recs, None, _remote(recs))
     except ValueError as e:
         assert "not final" in str(e) and "edge" in str(e)
     else:
         raise AssertionError("mode test must refuse")
     for lr, m in ((1e-5, 4), (3e-5, 2)):   # both edge points tested, worse
         recs.append(_rec(lr, m, 500, 400, 0.25, bt.config_tag("native", lr, m)))
-    specs = mr.plan_cell("native", DS, "control", "test", recs, None, set())
+    specs = mr.plan_cell("native", DS, "control", "test", recs, None, _remote(recs))
     assert [(s.kind, s.lr) for s in specs] == [("test", 3e-5)]
 
 
@@ -425,15 +431,19 @@ def test_planning_errors_leave_a_trace():
     runs = tempfile.mkdtemp()
     assert mr.plan_cells(Down(), "native", [DS], ["control"], "base", None, runs) is None
     lines = open(os.path.join(runs, "progress.txt")).read().strip().splitlines()
-    assert "FAIL planning" in lines[0] and "offline" in lines[0] and lines[-1].startswith("STOPPED")
+    assert "FAIL planning" in lines[0] and "offline" in lines[0]
+    runs = tempfile.mkdtemp()
+    assert _main(["native", "--datasets", DS, "--scenarios", "control", "--mode", "base"], runs, Down()) == 1
+    lines = open(os.path.join(runs, "progress.txt")).read().strip().splitlines()
+    assert "FAIL planning" in lines[0] and lines[-1].startswith("STOPPED")
 
     class NoDownload(FakeApi):
         def hf_hub_download(self, *a, **k):
             raise ConnectionError("reset")
     api = NoDownload([f"native-tune/{DS}/control/t/record_a.json", f"native-tune/{DS}/dmean/t/record_b.json"])
     runs = tempfile.mkdtemp()
-    cells, remote = mr.plan_cells(api, "native", [DS], ["control", "dmean"], "author", None, runs)
-    assert cells == [] and len(remote) == 2
+    cells, remote, refused = mr.plan_cells(api, "native", [DS], ["control", "dmean"], "author", None, runs)
+    assert cells == [] and len(remote) == 2 and refused == 2
     text = open(os.path.join(runs, "progress.txt")).read()
     assert f"FAIL native/{DS}/control" in text and f"FAIL native/{DS}/dmean" in text and "reset" in text
 
@@ -465,9 +475,9 @@ def test_reuse_check_uploads_record_only_with_zero_ties():
     assert rec["ties_valid"] == 0 and rec["ties_test"] == 0 and rec["reused"] is True and rec["kind"] == "author"
     assert rec["best_epoch"] == 500 and rec["test_ranks"].startswith("native/FB15k-237-IMG/ranks_native_")
     assert calls == ["native_FB15k-237-IMG_control_seed42"]
-    # the record is the done file of the author spec: the runner plans nothing for it
-    spec = br.plan_runs("native", DS, "control", "author", [rec])[0]
-    assert br.pending([spec], api.files) == []
+    # the record is the done file of the author spec, and mode author plans nothing for the cell
+    spec = br.RunSpec("native", DS, "control", 1e-4, 4, 1000, 42, "author")
+    assert br.pending([spec], api.files) == [] and br.plan_runs("native", DS, "control", "author", [rec]) == []
     # a second call finds the record and does not check again
     assert mr.reuse_check(api, DS, "control", runs, zero, _reuse_fetch, log=lambda m: None) is True
     assert calls == ["native_FB15k-237-IMG_control_seed42"] and len([1 for k, _ in api.calls if k == "upload"]) == 1
@@ -479,7 +489,8 @@ def test_reuse_check_with_any_tie_uploads_nothing_and_says_so():
         assert mr.reuse_check(api, DS, "control", runs, lambda e, d: (tv, tt), _reuse_fetch, log=lambda m: None) is False
         assert api.calls == [] and api.files == set()
         text = open(os.path.join(runs, "progress.txt"), encoding="utf-8").read()
-        assert f"FAIL reuse-check control: {tv + tt} ties — not reusable; mode author will rerun it" in text
+        assert (f"FAIL reuse-check control: {tv + tt} ties — not reusable; mode base will run the author point at "
+                f"500 epochs") in text
     runs, api = tempfile.mkdtemp(), FakeApi()
     mr.reuse_check(api, DS, "dmean", runs, lambda e, d: (1, 0), _reuse_fetch, log=lambda m: None)
     assert "FAIL reuse-check dmean: 1 ties" in open(os.path.join(runs, "progress.txt"), encoding="utf-8").read()
@@ -496,6 +507,278 @@ def test_reuse_check_mode_is_a_cli_mode_and_guarded_path():
         pass
     else:
         raise AssertionError("native/ must stay write-protected")
+
+
+# ---- final review fixes -----------------------------------------------------------------------------------------
+
+def _main(argv, runs, api):
+    """baseline_molab_run.main with a fake api; setup / prepare / training never reached in these tests."""
+    old = os.environ.get("RUNS_DIR")
+    os.environ["RUNS_DIR"] = runs
+    try:
+        return mr.main(argv, make_api=lambda: api)
+    finally:
+        if old is None:
+            del os.environ["RUNS_DIR"]
+        else:
+            os.environ["RUNS_DIR"] = old
+
+
+def _progress(runs):
+    return open(os.path.join(runs, "progress.txt"), encoding="utf-8").read().strip().splitlines()
+
+
+def test_finalize_cell_probe_ignores_non_reusable_author_2b_run():
+    """NativE MKG-Y with B = 500: the author run (1000 epochs, best epoch 700, highest valid MRR) is not reusable and
+    is not the convergence rerun of the grid choice, so cell.json names the grid choice and prune keeps its checkpoint."""
+    key = ("native", "MKG-Y")
+    bt.BUDGETS[key] = 500
+    try:
+        api = FakeApi()
+        ever = []
+        tags = []
+        for lr in (3e-5, 1e-4, 3e-4):
+            for m in (4, 8):
+                tags.append(bt.config_tag("native", lr, m))
+        tags.append("lr0.0001-m4-ep1000")
+        for tag in tags:
+            for n in (f"ckpt_native_MKG-Y_control_{tag}_seed42.pt",):
+                p = f"native-tune/MKG-Y/control/{tag}/{n}"
+                api.files.add(p)
+                ever.append(p)
+        api._ever = ever
+        recs = [dict(_rec(lr, m, 500, 300, 0.30 if (lr, m) == (3e-4, 8) else 0.2, bt.config_tag("native", lr, m)),
+                     dataset="MKG-Y") for lr in (3e-5, 1e-4, 3e-4) for m in (4, 8)]
+        recs.append(dict(_rec(1e-4, 4, 1000, 700, 0.99, "lr0.0001-m4-ep1000", kind="author"), dataset="MKG-Y"))
+        cell = mr.finalize_cell(api, "native", "MKG-Y", "control", recs)
+        assert cell["config_tag"] == "lr0.0003-m8" and cell["epochs"] == 500 and cell["formal_epochs"] == 500
+        kept = [f for f in api.files if "/ckpt_" in f]
+        assert kept == ["native-tune/MKG-Y/control/lr0.0003-m8/ckpt_native_MKG-Y_control_lr0.0003-m8_seed42.pt"], kept
+    finally:
+        del bt.BUDGETS[key]
+
+
+def test_finalize_cell_reused_author_rerun_formal_epochs():
+    # reused author run of 2B (best 500 > 0.9 B): it is the author point and its own convergence rerun -> formal 2B
+    api = FakeApi()
+    recs = [_rec(1e-4, 4, 1000, 500, 0.31, "lr0.0001-m4-ep1000", kind="author", reused=True, test_ranks="x.csv"),
+            _rec(3e-5, 4, 500, 400, 0.28, "lr3e-05-m4")]
+    cell = mr.finalize_cell(api, "native", DS, "control", recs)
+    assert cell["config_tag"] == "lr0.0001-m4-ep1000" and cell["epochs"] == 1000 and cell["formal_epochs"] == 1000
+
+
+def test_order_gates():
+    recs = _grid_recs()
+    cell_json = f"native-e3/{DS}/control/cell.json"
+    remote = _remote(recs)
+
+    def refused(mode, rem, recs=recs):
+        try:
+            mr.plan_cell("native", DS, "control", mode, recs, None, rem)
+        except ValueError as e:
+            return str(e)
+        return None
+    # base runs pending: edge / converge / test / formal refuse
+    half = _remote(recs[:3])
+    for mode in ("edge", "converge", "test", "formal"):
+        msg = refused(mode, half)
+        assert msg and "base" in msg and "pending" in msg, (mode, msg)
+    msg = refused("formal", half | {cell_json})
+    assert msg and "base" in msg and "pending" in msg, msg
+    # formal needs cell.json (choice final)
+    msg = refused("formal", remote)
+    assert msg and "cell.json" in msg, msg
+    # once cell.json is on HF: base / edge / converge refuse; test and formal go on
+    for mode in ("base", "edge", "converge"):
+        msg = refused(mode, remote | {cell_json})
+        assert msg and "cell.json" in msg and "final" in msg, (mode, msg)
+    assert refused("formal", remote | {cell_json}) is None
+    assert refused("base", remote) is None and refused("edge", remote) is None
+
+
+def test_refusals_go_to_progress_and_end_with_alldone():
+    runs = tempfile.mkdtemp()
+    api = FakeApi([f"native-e3/{DS}/control/cell.json"])
+    rc = _main(["native", "--datasets", DS, "--scenarios", "control", "--mode", "base"], runs, api)
+    lines = _progress(runs)
+    assert any(l.startswith(f"FAIL native/{DS}/control") and "cell.json" in l and "skipped" in l for l in lines), lines
+    assert lines[-1].startswith("ALLDONE") and rc == 1
+    assert api.uploads() == []
+    # SNAG author without --epochs: refusal line, nothing run
+    runs = tempfile.mkdtemp()
+    rc = _main(["snag", "--datasets", "MKG-Y", "--scenarios", "control", "--mode", "author"], runs, FakeApi())
+    text = "\n".join(_progress(runs))
+    assert "FAIL snag/MKG-Y/control" in text and "--epochs" in text and "P4.0" in text
+    assert _progress(runs)[-1].startswith("ALLDONE")
+
+
+def test_dry_run_writes_progress_lines():
+    runs = tempfile.mkdtemp()
+    rc = _main(["native", "--datasets", DS, "--scenarios", "control", "--mode", "base", "--dry-run"], runs, FakeApi())
+    lines = _progress(runs)
+    assert rc == 0 and lines[-1].startswith("ALLDONE")
+    dry = [l for l in lines if l.startswith("DRY")]
+    assert sum("[tune]" in l for l in dry) == 6 and any("run_adv_wgan_gp.py" in l for l in dry)
+    assert any("6 pending runs" in l and "nothing was run or uploaded" in l for l in dry)
+    # a refusal in a dry run is a line too (no SystemExit), and the run still ends
+    runs = tempfile.mkdtemp()
+    rc = _main(["native", "--datasets", DS, "--scenarios", "control", "--mode", "formal", "--dry-run"], runs, FakeApi())
+    lines = _progress(runs)
+    assert any(l.startswith(f"FAIL native/{DS}/control") for l in lines) and lines[-1].startswith("ALLDONE")
+    # reuse-check outside NativE FB15k-237-IMG: a line, not a bare exit
+    runs = tempfile.mkdtemp()
+    _main(["snag", "--datasets", DS, "--scenarios", "control", "--mode", "reuse-check"], runs, FakeApi())
+    lines = _progress(runs)
+    assert "reuse-check" in lines[0] and lines[-1].startswith("STOPPED")
+
+
+def test_missing_token_is_a_progress_line():
+    runs = tempfile.mkdtemp()
+    old = os.environ.pop("HF_TOKEN", None)
+    os.environ["RUNS_DIR"] = runs
+    try:
+        assert mr.main(["native", "--datasets", DS, "--scenarios", "control", "--mode", "base"]) == 1
+    finally:
+        del os.environ["RUNS_DIR"]
+        if old is not None:
+            os.environ["HF_TOKEN"] = old
+    lines = _progress(runs)
+    assert "HF_TOKEN" in lines[0] and lines[-1].startswith("STOPPED")
+
+
+def test_estimate_ignores_smoke_records():
+    spec = br.RunSpec("snag", "MKG-Y", "control", 1e-4, 12, 4000, 42, "author")
+    smoke = {"baseline": "snag", "dataset": "MKG-Y", "epochs": 2, "seconds": 600.0, "kind": "smoke"}
+    assert mr.estimate_seconds(spec, [smoke]) is None
+    out = []
+    mr.dry_run([spec], [smoke], set(), "/runs", out=out.append)
+    assert "unknown" in "\n".join(out)
+    tune = {"baseline": "snag", "dataset": "MKG-Y", "epochs": 100, "seconds": 760.0, "kind": "tune"}
+    assert abs(mr.estimate_seconds(spec, [smoke, tune]) - 4000 * 7.6) < 1e-6
+
+
+def test_test_and_formal_runs_have_their_own_folder():
+    tune = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 42, "tune")
+    test = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 42, "test")
+    assert br.stem(tune) == br.stem(test)
+    assert mr.run_dir("/r", tune) != mr.run_dir("/r", test)
+    ck = f"{br.hf_dir(tune)}/ckpt_{br.stem(tune)}.pt"
+    api = FakeApi([ck])
+    api.content[ck] = b"w"
+    runs = tempfile.mkdtemp()
+    os.makedirs(os.path.join(runs, br.stem(tune)))
+    tune_log = os.path.join(runs, br.stem(tune), "train.log")
+    open(tune_log, "w").write("tune log\n")
+    log = []
+    mr.run_queue([test], api, fake_execute([0], log), runs_dir=runs, repo_root="/nonexistent")
+    assert os.path.dirname(log[0][2]) == mr.run_dir(runs, test) and open(tune_log).read() == "tune log\n"
+
+
+def test_run_process_truncates_log_and_keeps_previous_attempt():
+    d = tempfile.mkdtemp()
+    log = os.path.join(d, "train.log")
+    script = os.path.join(d, "p.py")
+    open(script, "w").write("print('attempt')\n")
+    assert mr.run_process(["python", script], d, log) == 0
+    assert open(log).read() == "attempt\n"
+    assert mr.run_process(["python", script], d, log) == 0
+    assert open(log).read() == "attempt\n" and open(os.path.join(d, "train.prev.log")).read() == "attempt\n"
+
+
+class _Proc:
+    def __init__(self, rc, out=""):
+        self.returncode, self.stdout = rc, out
+
+
+def test_momok_resume_failing_hf_calls_fail_the_spec():
+    spec = br.RunSpec("momok", DS, "control", 5e-4, 1e-4, 1000, 42, "tune")
+    for codes in ({"status": 1}, {"status": 0, "restore": 2}):
+        calls, popens = [], []
+
+        def run(argv, **kw):
+            cmd = argv[2]
+            calls.append(cmd)
+            return _Proc(codes.get(cmd, 0), "resume\n" if cmd == "status" else "")
+        runs = tempfile.mkdtemp()
+        res_hooks = mr.MomokResume("/repo", runs, run=run, popen=lambda *a, **k: popens.append(a))
+        log = []
+        res = mr.run_queue([spec], FakeApi(), fake_execute([0], log), runs_dir=runs, repo_root="/nonexistent",
+                           resume=res_hooks)
+        assert [r["status"] for r in res] == ["failed"] and log == [] and popens == [], (codes, res, popens)
+        text = "\n".join(_progress(runs))
+        assert f"FAIL {br.stem(spec)}" in text and "momok_hf" in text, text
+    # exit 0 everywhere: status, restore, backup, run
+    calls, popens = [], []
+
+    class P:
+        def wait(self):
+            return 0
+
+    def run(argv, **kw):
+        calls.append(argv[2])
+        return _Proc(0, "resume\n" if argv[2] == "status" else "")
+    runs = tempfile.mkdtemp()
+    res = mr.run_queue([spec], FakeApi(), fake_execute([0]), runs_dir=runs, repo_root="/nonexistent",
+                       resume=mr.MomokResume("/repo", runs, run=run, popen=lambda *a, **k: popens.append(a) or P()))
+    assert [r["status"] for r in res] == ["done"] and calls == ["status", "restore", "finished"] and len(popens) == 1
+
+
+def _valid_execute(mrr16=0.25, hash16="h", rc_valid=0):
+    """Smoke run (writes record / ckpt / ranks), then the two -valid_only runs (write the JSON given by -record)."""
+    calls = []
+
+    def execute(argv, cwd, log_path):
+        calls.append(argv)
+        open(log_path, "w").write("log\n")
+        vo = [a for a in argv if a.startswith("-valid_only=")]
+        if vo:
+            if rc_valid:
+                return rc_valid
+            batch = int(next(a for a in argv if a.startswith("-valid_batch="))[len("-valid_batch="):])
+            path = next(a for a in argv if a.startswith("-record="))[len("-record="):]
+            assert vo[0][len("-valid_only="):].endswith(".pt")
+            json.dump({"mrr": 0.25 if batch == 1 else mrr16, "ranks_sha256": "h" if batch == 1 else hash16,
+                       "batch": batch}, open(path, "w"))
+            return 0
+        return fake_execute([0])(argv, cwd, log_path)
+    return execute, calls
+
+
+def test_smoke_runs_batched_valid_check():
+    spec = br.RunSpec("native", "MKG-Y", "control", 1e-4, 4, 2, 42, "smoke")
+    st = br.stem(spec)
+    api = FakeApi()
+    runs = tempfile.mkdtemp()
+    execute, calls = _valid_execute()
+    res = mr.run_queue([spec], api, execute, runs_dir=runs, repo_root="/nonexistent")
+    assert [r["status"] for r in res] == ["done"] and len(calls) == 3
+    b1, b16 = calls[1], calls[2]
+    for argv, n in ((b1, 1), (b16, 16)):
+        assert f"-valid_batch={n}" in argv and any(a.startswith("-valid_only=") for a in argv)
+        assert not any(a.startswith(("-best_ckpt", "-rank_file", "-skip_test")) for a in argv)
+    ups = api.uploads()
+    d = br.hf_dir(spec)
+    assert f"{d}/valid_b1_{st}.json" in ups and f"{d}/valid_b16_{st}.json" in ups
+    assert ups[-1] == f"{d}/record_{st}.json" and d.startswith("native-smoke/")
+    assert not any(l.startswith("FAIL") for l in _progress(runs))
+    # a difference in MRR or in the ranks: FAIL smoke line (files still uploaded as evidence)
+    for kw in ({"mrr16": 0.2500001}, {"hash16": "other"}):
+        api, runs = FakeApi(), tempfile.mkdtemp()
+        execute, calls = _valid_execute(**kw)
+        mr.run_queue([spec], api, execute, runs_dir=runs, repo_root="/nonexistent")
+        assert any(l.startswith("FAIL smoke: batched valid differs") for l in _progress(runs)), kw
+        assert f"{d}/valid_b16_{st}.json" in api.uploads()
+    # the check itself fails: nothing uploaded, the smoke run is not done
+    api, runs = FakeApi(), tempfile.mkdtemp()
+    execute, calls = _valid_execute(rc_valid=1)
+    res = mr.run_queue([spec], api, execute, runs_dir=runs, repo_root="/nonexistent")
+    assert [r["status"] for r in res] == ["failed"] and api.uploads() == []
+    assert any(l.startswith("FAIL smoke") for l in _progress(runs))
+    # MoMoK smoke: no batched valid check (no such flag)
+    m = br.RunSpec("momok", "MKG-Y", "control", 5e-4, 1e-4, 2, 42, "smoke")
+    execute, calls = _valid_execute()
+    mr.run_queue([m], FakeApi(), execute, runs_dir=tempfile.mkdtemp(), repo_root="/nonexistent")
+    assert len(calls) == 1
 
 
 if __name__ == "__main__":

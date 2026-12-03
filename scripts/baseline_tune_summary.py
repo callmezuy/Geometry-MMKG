@@ -1,8 +1,8 @@
 """
 Tune table of one cell (baseline, dataset, scenario) of the baseline tune (docs/superpowers/specs/2026-12-03-baseline-tune-design.md).
 Reads only <root>/<dataset>/<scenario>/<config_tag>/record_*.json, where root is a local copy of <baseline>-tune/.
-Lists every seed-42 run, the choice (highest valid MRR, scripts/baseline_tune.choose), the edge-rule points still to run
-and the convergence rerun. Without an epoch budget for the (baseline, dataset) only the runs are listed.
+Lists every seed-42 run, the choice (highest valid MRR over baseline_tune.final_pool: the grid points at the budget, reusable
+author runs and the convergence rerun of the grid choice), the edge-rule points still to run and the convergence rerun. Without an epoch budget for the (baseline, dataset) only the runs are listed.
   python scripts/baseline_tune_summary.py --root <dir> --baseline native [--datasets ...] [--scenarios ...] [--out prefix]
 """
 import argparse
@@ -44,8 +44,8 @@ def summarize(root, baseline, dataset, scenario):
         pool = []
         note = "no epoch budget for this (baseline, dataset) yet: runs listed, no choice"
     else:
-        grid = [r for r in recs if r["epochs"] == B or bt.reusable(r, B)]
-        pool = [r for r in recs if r["epochs"] in (B, 2 * B) or bt.reusable(r, B)]
+        grid = bt.grid_records(recs, B)
+        pool = bt.final_pool(baseline, recs, B)   # the same pool as the runner's test / formal choice
         top = bt.choose(grid)
         if top is not None:
             out["edge"] = bt.edge_points(baseline, [(r["lr"], r["axis2"]) for r in grid], (top["lr"], top["axis2"]))

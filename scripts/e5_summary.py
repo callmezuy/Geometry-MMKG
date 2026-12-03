@@ -86,7 +86,12 @@ def rank_paths(root, baseline, dataset, scenario):
             rel = (rec or {}).get("test_ranks") or cell.get("test_ranks")
             path = os.path.join(root, rel) if rel else None
         else:
-            ep = cell["epochs"] if cell["epochs"] in (B, 2 * B) and not cell.get("reused") else B
+            if seed == SEED:   # the runner's test spec: the chosen run's own epochs
+                ep = cell["epochs"]
+            elif "formal_epochs" in cell:   # written by finalize_cell (baseline_tune.final_choice)
+                ep = cell["formal_epochs"]
+            else:
+                ep = cell["epochs"] if cell["epochs"] in (B, 2 * B) and not cell.get("reused") else B
             tag = bt.config_tag(baseline, cell["lr"], cell["axis2"], ep, B)
             path = os.path.join(cdir, f"ranks_{baseline}_{dataset}_{scenario}_{tag}_seed{seed}.csv")
         if path and os.path.exists(path):

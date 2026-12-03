@@ -102,19 +102,71 @@ def edge_points(baseline, tested, chosen):
     return out
 
 
+def _seed42(records):
+    return [r for r in records if r.get("seed", 42) == 42]
+
+
+def _rule_fires(chosen, budget):
+    """The convergence rule: best epoch in the last 10% of the budget and not stopped early."""
+    return not chosen["stopped_early"] and chosen["best_epoch"] > LATE_FRACTION * budget
+
+
+def _reruns(chosen, records, budget):
+    """Seed-42 records of the chosen (lr, axis2) trained for 2 * budget epochs (a tune rerun, or an author run of that
+    length, which then counts as the rerun)."""
+    return [r for r in _seed42(records) if _same(r["lr"], chosen["lr"]) and _same(r["axis2"], chosen["axis2"])
+            and r["epochs"] == 2 * budget]
+
+
 def convergence_rerun(chosen, records, budget):
-    """2 * budget when the chosen run's best epoch is late (> 0.9 * budget), it did not stop early and the doubled
-    run of the same (lr, axis2) does not exist yet (the rule is applied once); else None."""
-    if chosen["stopped_early"] or chosen["best_epoch"] <= LATE_FRACTION * budget:
+    """2 * budget when the chosen run's best epoch is late (> 0.9 * budget), it did not stop early and no seed-42 run
+    of the same (lr, axis2) with 2 * budget epochs exists yet (the rule is applied once); else None."""
+    if not _rule_fires(chosen, budget) or _reruns(chosen, records, budget):
         return None
-    for r in records:
-        if _same(r["lr"], chosen["lr"]) and _same(r["axis2"], chosen["axis2"]) and r["epochs"] == 2 * budget:
-            return None
     return 2 * budget
 
 
+def grid_records(records, budget):
+    """Seed-42 grid points at the budget: runs of `budget` epochs, plus reusable author runs (any length), which stand
+    for the author point at the budget."""
+    return [r for r in _seed42(records) if r["epochs"] == budget or reusable(r, budget)]
+
+
+def _final(baseline, records, budget):
+    grid = [r for r in grid_records(records, budget) if r.get("baseline", baseline) == baseline]
+    top = choose(grid)
+    if top is None:
+        return None, []
+    pool = list(grid)
+    if _rule_fires(top, budget):
+        pool += [r for r in _reruns(top, records, budget) if not any(r is g for g in grid)]
+    return top, pool
+
+
+def final_pool(baseline, records, budget):
+    """Seed-42 records the final choice of a cell is made over: the grid points (grid_records) plus the 2 * budget
+    convergence rerun of the grid choice, which counts only when the rule fires for that choice. An author run of
+    2 * budget epochs is that rerun only when the grid choice is the author point and the rule fires for it; any other
+    run of another length (e.g. a non-reusable author run) is not in the pool."""
+    return _final(baseline, records, budget)[1]
+
+
+def final_choice(baseline, records, budget):
+    """(chosen record, epochs of its official seeds) over final_pool, or (None, None). The official epochs are
+    2 * budget when the chosen record is the convergence rerun of the grid choice, else the budget (a reusable author
+    run of any length stands for the author point at the budget)."""
+    top, pool = _final(baseline, records, budget)
+    chosen = choose(pool)
+    if chosen is None:
+        return None, None
+    rerun = (chosen["epochs"] == 2 * budget and _rule_fires(top, budget) and _same(chosen["lr"], top["lr"])
+             and _same(chosen["axis2"], top["axis2"]))
+    return chosen, 2 * budget if rerun else budget
+
+
 def reusable(record, budget):
-    """A run that is already the author configuration at seed 42 and converged inside the budget can be reused."""
+    """An author run (kind author; a record without kind counts as one) of the author configuration at seed 42 whose
+    best epoch is inside the budget: it stands for the author point at the budget."""
     lr, a2 = SPECS[record["baseline"]]["author"]
-    return (record["seed"] == 42 and _same(record["lr"], lr) and _same(record["axis2"], a2)
+    return (record.get("kind", "author") == "author" and record["seed"] == 42 and _same(record["lr"], lr) and _same(record["axis2"], a2)
             and record["best_epoch"] <= budget)

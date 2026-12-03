@@ -46,12 +46,22 @@ def launch(argv, runs_dir, env, baseline=None, alive=_proc_alive, popen=subproce
     return f"Đã khởi chạy {b} (pid {p.pid}): {' '.join(argv)}"
 
 
-def progress(runs_dir, lines=40):
-    path = os.path.join(runs_dir, "progress.txt")
-    if not os.path.exists(path):
-        return "(chưa chạy)"
+def _tail(path, n):
     with open(path, encoding="utf-8", errors="replace") as f:
-        return "".join(f.readlines()[-lines:])
+        return "".join(f.readlines()[-n:]) if n > 0 else ""
+
+
+def progress(runs_dir, lines=40, out_lines=15):
+    """Last lines of progress.txt, then the last out_lines lines of run_<b>.out (the runner's own output: argparse
+    errors and tracebacks that never reach progress.txt)."""
+    path = os.path.join(runs_dir, "progress.txt")
+    text = _tail(path, lines) if os.path.exists(path) else "(chưa chạy)\n"
+    b = os.path.basename(os.path.normpath(runs_dir))
+    out = os.path.join(runs_dir, f"run_{b}.out")
+    tail = _tail(out, out_lines) if out_lines > 0 and os.path.exists(out) else ""
+    if tail.strip():
+        text += f"\n--- run_{b}.out ({out_lines} dòng cuối) ---\n" + tail
+    return text
 
 
 def _hf_files(token, prefix):

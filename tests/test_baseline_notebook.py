@@ -47,6 +47,32 @@ def test_progress_tail():
         assert out == "l97\nl98\nl99\n"
 
 
+def test_progress_shows_runner_output_tail():
+    with tempfile.TemporaryDirectory() as d:
+        runs = os.path.join(d, "snag")
+        os.makedirs(runs)
+        open(os.path.join(runs, "run_snag.out"), "w", encoding="utf-8").write(
+            "".join(f"o{i}\n" for i in range(50)) + "error: argument --mode: invalid choice\n")
+        out = bn.progress(runs, lines=3, out_lines=2)
+        assert "chưa chạy" in out and "run_snag.out" in out
+        assert out.rstrip().endswith("o49\nerror: argument --mode: invalid choice") and "o48" not in out
+        open(os.path.join(runs, "progress.txt"), "w", encoding="utf-8").write("p1\nALLDONE 10:00:00\n")
+        out = bn.progress(runs, lines=3, out_lines=2)
+        assert out.startswith("p1\nALLDONE 10:00:00\n") and "invalid choice" in out
+        assert bn.progress(runs, lines=3, out_lines=0) == "p1\nALLDONE 10:00:00\n"
+
+
+def test_notebook_mode_dropdowns():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def text(name):
+        return open(os.path.join(root, "notebooks", name), encoding="utf-8").read()
+    assert 'options=list(brn.MODES) + ["reuse-check"]' in text("native.py")   # NativE only: the old runs
+    for nb in ("snag.py", "momok.py"):
+        assert "reuse-check" not in text(nb), nb
+    assert "bắt buộc" in text("snag.py") and "P4.0" in text("snag.py")   # SNAG author epochs: no silent 8000
+
+
 _FILES = ["native-tune/FB15k-237-IMG/control/a/record_a.json", "native-tune/MKG-Y/control/b/record_b.json",
           "native-tune/FB15k-237-IMG/control/a/train.log"]
 

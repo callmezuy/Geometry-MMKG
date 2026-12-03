@@ -86,6 +86,24 @@ def test_kinds_flags():
         assert ("valid_steps=1 " in j + " ") or "--eval_freq 1 " in j + " "
 
 
+def test_valid_only_command():
+    for b in ("native", "snag"):
+        sp = _spec(b, "MKG-Y", "smoke", epochs=2)
+        c = br.valid_only_command(sp, {"out_dir": "/o", "native_dir": "/o"}, 16, "/o/v16.json")
+        st = br.stem(sp)
+        assert f"-valid_batch=16" in c and "-record=/o/v16.json" in c
+        assert any(a.startswith("-valid_only=") and a.endswith(f"ckpt_{st}.pt") for a in c)
+        assert not any(a.startswith(("-skip_test", "-best_ckpt", "-rank_file", "-test_only")) for a in c)
+        assert sum(a.startswith("-record=") for a in c) == 1
+        assert c[:2] == br.command(sp, {"out_dir": "/o"})[:2]
+    try:
+        br.valid_only_command(_spec("momok", "MKG-Y", "smoke", epochs=2), {"out_dir": "/o"}, 1, "/o/x.json")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("MoMoK has no -valid_only")
+
+
 def test_stem_and_hf_dir():
     s = _spec("native", "FB15k-237-IMG", "tune", epochs=500)
     assert br.stem(s) == "native_FB15k-237-IMG_control_lr0.0001-m4_seed42"
@@ -115,9 +133,85 @@ def test_plan_author_and_smoke():
     p = br.plan_runs("snag", "MKG-Y", "control", "author", [], epochs=3000)
     assert len(p) == 1 and p[0].epochs == 3000 and p[0].kind == "author" and (p[0].lr, p[0].axis2) == (1e-4, 12)
     assert br.plan_runs("snag", "MKG-Y", "dmean", "author", []) == []
-    assert br.plan_runs("momok", "MKG-Y", "control", "author", [])[0].epochs == 2000
+    assert br.plan_runs("momok", "Spatial-VRD-Trans", "control", "author", [])[0].epochs == 2000
+    assert br.plan_runs("native", "MKG-Y", "control", "author", [], epochs=0)[0].epochs == 1000
     sm = br.plan_runs("native", "MKG-Y", "dmean", "smoke", [])
     assert len(sm) == 1 and sm[0].epochs == 2 and sm[0].kind == "smoke"
+
+
+def test_snag_author_needs_explicit_epochs():
+    for ep in (None, 0):
+        try:
+            br.plan_runs("snag", "FB15k-237-IMG", "control", "author", [], epochs=ep)
+        except ValueError as e:
+            assert "--epochs" in str(e) and "P4.0" in str(e) and "11 h" in str(e), str(e)
+        else:
+            raise AssertionError(f"SNAG author mode without --epochs must refuse ({ep})")
+    assert br.plan_runs("snag", "FB15k-237-IMG", "dmean", "author", []) == []   # nothing to run: no refusal
+
+
+def test_author_mode_skips_existing_author_records_and_known_budget():
+    # MoMoK MKG-Y: B is known (4000) -> nothing to run, whatever the records
+    assert br.plan_runs("momok", "MKG-Y", "control", "author", []) == []
+    old = bt.BUDGETS.pop(("momok", "MKG-Y"))
+    try:
+        reused = _rec("momok", 5e-4, 1e-4, 4000, 2000, 0.349, reused=True, kind="author")   # run 5, 4000 epochs
+        assert br.plan_runs("momok", "MKG-Y", "control", "author", [reused]) == []
+        assert br.plan_runs("momok", "MKG-Y", "control", "author", [reused], epochs=2000) == []
+        other = _rec("momok", 1.5e-3, 1e-4, 4000, 2000, 0.3)                                 # not the author point
+        f43 = _rec("momok", 5e-4, 1e-4, 4000, 2000, 0.3, seed=43)                            # not seed 42
+        p = br.plan_runs("momok", "MKG-Y", "control", "author", [other, f43])
+        assert len(p) == 1 and p[0].epochs == 2000
+    finally:
+        bt.BUDGETS[("momok", "MKG-Y")] = old
+
+
+def _with_budget(key, value, fn):
+    old = bt.BUDGETS.get(key)
+    bt.BUDGETS[key] = value
+    keep = dict(bt.OFFICIAL_SEEDS)
+    try:
+        return fn()
+    finally:
+        bt.OFFICIAL_SEEDS.clear()
+        bt.OFFICIAL_SEEDS.update(keep)
+        if old is None:
+            del bt.BUDGETS[key]
+        else:
+            bt.BUDGETS[key] = old
+
+
+def _grid(best=(3e-4, 8), author_best_epoch=300):
+    return [_rec("native", lr, m, 500, author_best_epoch if (lr, m) == (1e-4, 4) else 300,
+                 0.30 if (lr, m) == best else 0.20, kind="tune") for lr in (3e-5, 1e-4, 3e-4) for m in (4, 8)]
+
+
+def test_probe_non_reusable_author_2b_run_is_never_chosen():
+    """Reviewer's probe (NativE MKG-Y with B = 500): author run 1000 epochs, best epoch 700 > B, highest valid MRR;
+    grid best (3e-4, 8) at epoch 300. converge plans nothing, test and formal take the grid choice at B."""
+    def body():
+        bt.OFFICIAL_SEEDS["MKG-Y"] = (43, 44)
+        author = _rec("native", 1e-4, 4, 1000, 700, 0.99, kind="author")
+        recs = _grid() + [author]
+        assert br.plan_runs("native", "MKG-Y", "control", "converge", recs) == []
+        t = br.plan_runs("native", "MKG-Y", "control", "test", recs)
+        assert [(s.lr, s.axis2, s.epochs, s.kind) for s in t] == [(3e-4, 8, 500, "test")]
+        f = br.plan_runs("native", "MKG-Y", "control", "formal", recs)
+        assert [(s.lr, s.axis2, s.epochs, s.seed) for s in f] == [(3e-4, 8, 500, 43), (3e-4, 8, 500, 44)]
+    _with_budget(("native", "MKG-Y"), 500, body)
+
+
+def test_author_2b_run_is_the_convergence_rerun_of_the_author_point():
+    def body():
+        bt.OFFICIAL_SEEDS["MKG-Y"] = (43, 44)
+        author = _rec("native", 1e-4, 4, 1000, 700, 0.35, kind="author")
+        recs = _grid(best=(1e-4, 4), author_best_epoch=480) + [author]
+        assert br.plan_runs("native", "MKG-Y", "control", "converge", recs) == []   # the author run is the rerun
+        t = br.plan_runs("native", "MKG-Y", "control", "test", recs)
+        assert [(s.lr, s.axis2, s.epochs) for s in t] == [(1e-4, 4, 1000)]
+        f = br.plan_runs("native", "MKG-Y", "control", "formal", recs)
+        assert [s.epochs for s in f] == [1000, 1000]
+    _with_budget(("native", "MKG-Y"), 500, body)
 
 
 def test_plan_base_reuse():
@@ -147,7 +241,8 @@ def test_plan_test_and_formal():
     assert br.plan_runs("momok", "MKG-Y", "control", "formal", mk) == []
     t = br.plan_runs("momok", "MKG-Y", "control", "test", mk)
     assert len(t) == 1 and t[0].kind == "test" and t[0].seed == 42 and t[0].epochs == 4000
-    recs = [_rec("momok", 5e-4, 1e-4, 1000, 600, 0.3), _rec("momok", 1.5e-3, 1e-4, 2000, 1500, 0.35)]
+    recs = [_rec("momok", 5e-4, 1e-4, 1000, 600, 0.3), _rec("momok", 1.5e-3, 1e-4, 1000, 950, 0.32, kind="tune"),
+            _rec("momok", 1.5e-3, 1e-4, 2000, 1500, 0.35, kind="tune")]   # grid choice late -> its 2B rerun wins
     f = br.plan_runs("momok", "FB15k-237-IMG", "control", "formal", recs)
     assert [(s.seed, s.epochs, s.lr, s.kind) for s in f] == [(43, 2000, 1.5e-3, "formal"), (44, 2000, 1.5e-3, "formal")]
     reused = [_rec("native", 1e-4, 4, 1000, 300, 0.4, reused=True, test_ranks="native/x/ranks.csv")]
@@ -161,16 +256,18 @@ def test_formal_epochs_of_author_choice_and_seed_filter():
     old = bt.BUDGETS.get(key)
     bt.BUDGETS[key] = 2000
     try:
-        au = _rec("snag", 1e-4, 12, 8000, 1500, 0.40)   # unflagged author run, reusable
+        au = _rec("snag", 1e-4, 12, 8000, 1900, 0.40)   # unflagged author run, reusable, best epoch late (> 0.9 B)
         f = br.plan_runs("snag", "MKG-Y", "control", "formal", [au])
         assert f == [] or all(s.epochs == 2000 for s in f)
         t = br.plan_runs("snag", "MKG-Y", "control", "test", [au])
         assert len(t) == 1 and t[0].epochs == 8000
+        c = br.plan_runs("snag", "MKG-Y", "control", "converge", [au])   # an 8000 run is not the 2B rerun
+        assert [(s.epochs, s.kind) for s in c] == [(4000, "tune")]
         bt.OFFICIAL_SEEDS["MKG-Y"], keep = (43, 44), bt.OFFICIAL_SEEDS["MKG-Y"]
         try:
             f = br.plan_runs("snag", "MKG-Y", "control", "formal", [au])
             assert [s.epochs for s in f] == [2000, 2000]
-            rr = _rec("snag", 1e-4, 12, 4000, 3000, 0.45)   # 2B rerun is chosen
+            rr = _rec("snag", 1e-4, 12, 4000, 3000, 0.45, kind="tune")   # 2B rerun is chosen
             f = br.plan_runs("snag", "MKG-Y", "control", "formal", [au, rr])
             assert [s.epochs for s in f] == [4000, 4000]
             ft = _rec("snag", 3e-4, 12, 2000, 1000, 0.99, seed=43)   # formal record never chosen
