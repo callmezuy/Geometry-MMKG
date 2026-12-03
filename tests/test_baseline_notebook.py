@@ -58,6 +58,17 @@ def test_summary_fallback_lists_records():
         sys.modules["baseline_tune_summary"] = saved
 
 
+def test_proc_alive_zombie_and_missing():
+    noop = lambda pid, flags: None  # noqa: E731
+
+    def gone(pid):
+        raise FileNotFoundError(pid)
+    assert bn._proc_alive("5", read_stat=lambda p: "5 (python x) S 1 2", waitpid=noop)
+    assert not bn._proc_alive("5", read_stat=lambda p: "5 (py) (Z) Z 1 2", waitpid=noop)
+    assert not bn._proc_alive("5", read_stat=gone, waitpid=noop)
+    assert bn._proc_alive("5", read_stat=lambda p: "5 (a) R 1", waitpid=lambda p, f: (_ for _ in ()).throw(ChildProcessError()))
+
+
 if __name__ == "__main__":
     for _name, _fn in list(globals().items()):
         if _name.startswith("test_") and callable(_fn):

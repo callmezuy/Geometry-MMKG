@@ -10,8 +10,23 @@ import sys
 RESULTS_REPO = "callmezuy/geometry-mmkg-results"
 
 
-def _proc_alive(pid):
-    return os.path.exists("/proc/" + str(pid))
+def _read_stat(pid):
+    with open(f"/proc/{pid}/stat") as f:
+        return f.read()
+
+
+def _proc_alive(pid, read_stat=_read_stat, waitpid=os.waitpid):
+    """Alive = /proc entry exists and is not a zombie (a finished child of this kernel stays a zombie)."""
+    try:
+        waitpid(int(pid), os.WNOHANG)  # reaps our own finished child; ChildProcessError for non-children
+    except (ChildProcessError, OSError, ValueError):
+        pass
+    try:
+        stat = read_stat(pid)
+    except OSError:
+        return False
+    # state is the first field after the ")" that closes the command name
+    return stat.rsplit(")", 1)[-1].split()[0] != "Z"
 
 
 def launch(argv, runs_dir, env, baseline=None, alive=_proc_alive, popen=subprocess.Popen, cwd=None):
