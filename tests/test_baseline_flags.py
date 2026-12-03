@@ -48,7 +48,7 @@ def test_run_scripts_text():
     for name, (_, run_py) in TARGETS.items():
         text = open(run_py, encoding="utf-8").read()
         for token in ("args.skip_test", "args.test_only", "args.best_ckpt", "args.record",
-                      "args.valid_batch", "sys.exit(4)", "load_learnable", "write_record"):
+                      "args.valid_batch", "args.skip_test or args.best_ckpt or args.record", "sys.exit(4)", "load_learnable", "write_record"):
             assert token in text, f"{name}: {token} missing in {os.path.basename(run_py)}"
 
 

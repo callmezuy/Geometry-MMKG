@@ -17,8 +17,8 @@ import time
 
 if __name__ == "__main__":
     args = get_args()
-    if (args.best_ckpt or args.record) and args.select_on != "valid":
-        sys.exit("-best_ckpt / -record need -select_on valid")
+    if (args.skip_test or args.best_ckpt or args.record) and args.select_on != "valid":
+        sys.exit("-skip_test 1 / -best_ckpt / -record need -select_on valid")
     this_dir = osp.dirname(__file__)
     # change
     data_root = osp.abspath(osp.join(this_dir, '..', '..', 'data', ''))

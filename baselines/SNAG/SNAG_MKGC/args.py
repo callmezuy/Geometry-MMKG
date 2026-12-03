@@ -23,7 +23,7 @@ def get_args():
     arg.add_argument('-valid_steps', type=int, default=10, help='evaluate on valid every N epochs')
     arg.add_argument('-patience', type=int, default=0, help='early stop after N evaluations without improvement (0 = off)')
     arg.add_argument('-valid_max', type=int, default=0, help='evaluate on a seeded random subset of N valid triples (0 = all)')
-    arg.add_argument('-valid_batch', type=int, default=16, help='queries per batch in the Python validation ranking (1 = per query; ranks are identical)')
+    arg.add_argument('-valid_batch', type=int, default=16, help='queries per batch in the Python validation ranking (1 = per query; equality with 1 is tested on a toy model and checked on real models by the Molab smoke run; a difference is reported, never tolerated)')
     # [Geometry-MMKG] tuning protocol flags
     arg.add_argument('-skip_test', type=int, default=0, choices=[0, 1], help='1: no test run and no rank file (tune / author runs)')
     arg.add_argument('-best_ckpt', type=str, default='', help='after training, save the best-validation learnable weights here')

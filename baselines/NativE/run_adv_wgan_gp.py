@@ -14,8 +14,8 @@ from args import get_args
 if __name__ == "__main__":
     args = get_args()
     print(args)
-    if (args.best_ckpt or args.record) and args.select_on != "valid":
-        sys.exit("-best_ckpt / -record need -select_on valid")
+    if (args.skip_test or args.best_ckpt or args.record) and args.select_on != "valid":
+        sys.exit("-skip_test 1 / -best_ckpt / -record need -select_on valid")
     # set the seed
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed_all(args.seed)
