@@ -1,0 +1,180 @@
+"""
+Run specs, commands, HF paths and queue planning of NativE / SNAG / MoMoK (scripts/baseline_runs.py).
+Run from Code/:  python tests/test_baseline_runs.py
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import baseline_runs as br  # noqa: E402
+import baseline_tune as bt  # noqa: E402
+
+PATHS = {"out_dir": "/out"}
+
+
+def _rec(b, lr, a2, epochs, best_epoch, mrr, seed=42, stopped=False, **kw):
+    r = {"baseline": b, "lr": lr, "axis2": a2, "epochs": epochs, "best_epoch": best_epoch, "best_valid_mrr": mrr,
+         "seed": seed, "stopped_early": stopped}
+    r.update(kw)
+    return r
+
+
+def _spec(b, d, kind, s="control", seed=42, epochs=None, lr=None, a2=None):
+    alr, aa2 = bt.SPECS[b]["author"]
+    return br.RunSpec(b, d, s, lr or alr, a2 or aa2, epochs or bt.SPECS[b]["author_epochs"], seed, kind)
+
+
+def test_dataset_names():
+    assert br.dataset_name("native", "MKG-Y", "dstat") == "MKG-Y__dstat"
+    assert br.dataset_name("snag", "FB15k-237-IMG", "control") == "FB15k-237-IMG-v0"
+    assert br.dataset_name("snag", "MKG-Y", "dmean") == "MKG-Y-v0-Dmean"
+    assert br.dataset_name("momok", "MKG-Y", "control") == "FB15K-237-branch-mkg-Y-v0"
+    assert br.dataset_name("momok", "Spatial-VRD-Trans", "dmean") == "FB15K-237-branch-Spatial-VRD-Trans-v0-Dmean"
+
+
+def test_native_command_fixed_values():
+    c = br.command(_spec("native", "FB15k-237-IMG", "tune", epochs=500), PATHS)
+    assert c[:2] == ["python", "run_adv_wgan_gp.py"]
+    for f in ("-dataset=FB15k-237-IMG__control", "-batch_size=1024", "-margin=4", "-epoch=500", "-dim=250",
+              "-neg_num=128", "-mu=0.0001", "-learning_rate=0.0001", "-lrg=0.0001", "-seed=42", "-select_on=valid",
+              "-valid_steps=50", "-skip_test=1"):
+        assert f in c, f
+    assert any(x.startswith("-best_ckpt=") for x in c) and any(x.startswith("-record=") for x in c)
+    assert not any(x.startswith("-rank_file") for x in c)
+
+
+def test_snag_command_fixed_values_and_pool():
+    c = br.command(_spec("snag", "FB15k-237-IMG", "tune", epochs=2000), PATHS)
+    for f in ("-dataset=FB15k-237-IMG-v0", "-num_proj=1", "-use_intermediate=0", "-joint_way=Mformer_hd_mean",
+              "-batch_size=1024", "-margin=12", "-dim=128", "-neg_num=32", "-noise_update=epoch",
+              "-noise_ratio=0.2", "-mask_ratio=0.7", "-use_pool=0", "-add_noise=1", "-learning_rate=0.0001",
+              "-num_hidden_layers=1", "-num_attention_heads=2", "-patience=10", "-valid_steps=100",
+              "-select_on=valid", "-skip_test=1"):
+        assert f in c, f
+    assert not any(x.startswith("-lrg") for x in c)
+    m = br.command(_spec("snag", "MKG-Y", "tune", epochs=2000), PATHS)
+    assert "-use_pool=1" in m and "-dataset=MKG-Y-v0" in m
+
+
+def test_momok_command_fixed_values():
+    c = br.command(_spec("momok", "MKG-Y", "tune", epochs=4000), PATHS)
+    assert c[:2] == ["python", "train.py"]
+    flat = " ".join(c)
+    for f in ("--dataset FB15K-237-branch-mkg-Y-v0", "--lr 0.0005", "--mu 0.0001", "--dim 300",
+              "--batch_size 1024", "--epochs 4000", "--seed 42", "--select_on valid", "--eval_freq 100",
+              "--skip_test 1", "--cuda 0"):
+        assert f in flat, f
+    assert "--best_ckpt" in c and "--record" in c and "--rank_file" not in c
+
+
+def test_kinds_flags():
+    for b in bt.SPECS:
+        d = "FB15k-237-IMG"
+        a = br.command(_spec(b, d, "author"), PATHS)
+        assert any("skip_test" in x for x in a) and not any("rank_file" in x for x in a)
+        t = br.command(_spec(b, d, "test", epochs=500), {"out_dir": "/o", "ckpt_in": "/in/k.pt"})
+        assert any("test_only" in x for x in t) and any("rank_file" in x for x in t)
+        assert "/in/k.pt" in " ".join(t)
+        assert not any("skip_test" in x or "best_ckpt" in x or "record" in x for x in t)
+        f = br.command(_spec(b, d, "formal", seed=43, epochs=500), PATHS)
+        assert any("record" in x for x in f) and any("rank_file" in x for x in f)
+        assert not any("skip_test" in x or "best_ckpt" in x or "test_only" in x for x in f)
+        s = br.command(_spec(b, d, "smoke", epochs=2), PATHS)
+        j = " ".join(s)
+        assert "skip_test" not in j.replace("skip_test 0", "")
+        assert all(k in j for k in ("best_ckpt", "record", "rank_file"))
+        assert ("valid_steps=1 " in j + " ") or "--eval_freq 1 " in j + " "
+
+
+def test_stem_and_hf_dir():
+    s = _spec("native", "FB15k-237-IMG", "tune", epochs=500)
+    assert br.stem(s) == "native_FB15k-237-IMG_control_lr0.0001-m4_seed42"
+    assert br.hf_dir(s) == "native-tune/FB15k-237-IMG/control/lr0.0001-m4"
+    a = _spec("native", "FB15k-237-IMG", "author")
+    assert br.hf_dir(a).endswith("lr0.0001-m4-ep1000")
+    d = _spec("momok", "MKG-Y", "tune", epochs=8000)
+    assert br.stem(d) == "momok_MKG-Y_control_lr0.0005-mu0.0001-ep8000_seed42"
+    assert br.hf_dir(_spec("snag", "MKG-Y", "formal", seed=43, epochs=2000)) == "snag-e3/MKG-Y/control"
+    assert br.hf_dir(_spec("snag", "MKG-Y", "smoke", epochs=2)) == "snag-smoke/MKG-Y/control"
+    for b in bt.SPECS:
+        for k in br.KINDS:
+            assert br.hf_dir(_spec(b, "MKG-Y", k)).startswith(b + "-")
+
+
+def test_plan_requires_budget():
+    for mode in ("base", "edge", "converge"):
+        try:
+            br.plan_runs("snag", "MKG-Y", "control", mode, [])
+        except ValueError as e:
+            assert str(e) == "no epoch budget for snag/MKG-Y: run mode author first", str(e)
+        else:
+            raise AssertionError(mode)
+
+
+def test_plan_author_and_smoke():
+    p = br.plan_runs("snag", "MKG-Y", "control", "author", [], epochs=3000)
+    assert len(p) == 1 and p[0].epochs == 3000 and p[0].kind == "author" and (p[0].lr, p[0].axis2) == (1e-4, 12)
+    assert br.plan_runs("snag", "MKG-Y", "dmean", "author", []) == []
+    assert br.plan_runs("momok", "MKG-Y", "control", "author", [])[0].epochs == 2000
+    sm = br.plan_runs("native", "MKG-Y", "dmean", "smoke", [])
+    assert len(sm) == 1 and sm[0].epochs == 2 and sm[0].kind == "smoke"
+
+
+def test_plan_base_reuse():
+    full = br.plan_runs("native", "FB15k-237-IMG", "control", "base", [])
+    assert len(full) == 6 and all(s.epochs == 500 and s.kind == "tune" and s.seed == 42 for s in full)
+    rec = _rec("native", 1e-4, 4, 1000, 300, 0.30)
+    five = br.plan_runs("native", "FB15k-237-IMG", "control", "base", [rec])
+    assert len(five) == 5 and not any((s.lr, s.axis2) == (1e-4, 4) for s in five)
+    late = _rec("native", 1e-4, 4, 1000, 800, 0.30)
+    assert len(br.plan_runs("native", "FB15k-237-IMG", "control", "base", [late])) == 6
+
+
+def test_plan_edge_and_converge():
+    recs = [_rec("native", lr, m, 500, 300, 0.30 + (0.05 if (lr, m) == (3e-4, 8) else 0))
+            for lr in (3e-5, 1e-4, 3e-4) for m in (4, 8)]
+    e = br.plan_runs("native", "FB15k-237-IMG", "control", "edge", recs)
+    assert sorted((s.lr, s.axis2, s.epochs) for s in e) == [(3e-4, 16, 500), (1e-3, 8, 500)]
+    assert br.plan_runs("native", "FB15k-237-IMG", "control", "converge", recs) == []
+    late = [dict(r, best_epoch=490) if (r["lr"], r["axis2"]) == (3e-4, 8) else r for r in recs]
+    c = br.plan_runs("native", "FB15k-237-IMG", "control", "converge", late)
+    assert [(s.lr, s.axis2, s.epochs) for s in c] == [(3e-4, 8, 1000)]
+
+
+def test_plan_test_and_formal():
+    # MKG-Y: no official seeds beyond 42
+    mk = [_rec("momok", 5e-4, 1e-4, 4000, 3000, 0.4)]
+    assert br.plan_runs("momok", "MKG-Y", "control", "formal", mk) == []
+    t = br.plan_runs("momok", "MKG-Y", "control", "test", mk)
+    assert len(t) == 1 and t[0].kind == "test" and t[0].seed == 42 and t[0].epochs == 4000
+    recs = [_rec("momok", 5e-4, 1e-4, 1000, 600, 0.3), _rec("momok", 1.5e-3, 1e-4, 2000, 1500, 0.35)]
+    f = br.plan_runs("momok", "FB15k-237-IMG", "control", "formal", recs)
+    assert [(s.seed, s.epochs, s.lr, s.kind) for s in f] == [(43, 2000, 1.5e-3, "formal"), (44, 2000, 1.5e-3, "formal")]
+    reused = [_rec("native", 1e-4, 4, 1000, 300, 0.4, reused=True, test_ranks="native/x/ranks.csv")]
+    assert br.plan_runs("native", "FB15k-237-IMG", "control", "test", reused) == []
+    assert [s.epochs for s in br.plan_runs("native", "FB15k-237-IMG", "control", "formal", reused)] == [500, 500]
+    assert br.plan_runs("native", "FB15k-237-IMG", "control", "test", []) == []
+
+
+def test_pending():
+    a = _spec("native", "FB15k-237-IMG", "tune", epochs=500)
+    b = _spec("native", "FB15k-237-IMG", "tune", epochs=500, lr=3e-4)
+    remote = {f"{br.hf_dir(a)}/record_{br.stem(a)}.json"}
+    assert br.pending([a, b], remote) == [b]
+    t = _spec("native", "FB15k-237-IMG", "test", epochs=500)
+    assert br.pending([t], {f"{br.hf_dir(t)}/record_{br.stem(t)}.json"}) == [t]
+    assert br.pending([t], {f"{br.hf_dir(t)}/ranks_{br.stem(t)}.csv"}) == []
+
+
+def test_runner_command():
+    assert br.runner_command("snag", ["MKG-Y"], ["control", "dmean"], "base") == [
+        "python", "scripts/baseline_molab_run.py", "snag", "--datasets", "MKG-Y", "--scenarios", "control", "dmean",
+        "--mode", "base"]
+
+
+if __name__ == "__main__":
+    for _name, _fn in list(globals().items()):
+        if _name.startswith("test_") and callable(_fn):
+            _fn()
+            print(f"ok  {_name}")
+    print("all baseline run tests passed")
