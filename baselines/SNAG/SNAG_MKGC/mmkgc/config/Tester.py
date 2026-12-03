@@ -81,6 +81,7 @@ class Tester(object):
         (half tie rule: 1 + #lower + 0.5 * #equal, other true triples from
         train/valid/test filtered, no type constraint) and write them as CSV
         h_id,r_id,t_id,rank_head,rank_tail for Geometry-MMKG's scripts/compute_metrics.py."""
+        self.rank_mismatch = 0.0  # |MRR C++ - MRR Python| of the last rank file
         self.lib.initTest()
         self.data_loader.set_sampling_mode('link')
         if type_constrain:
@@ -110,7 +111,7 @@ class Tester(object):
         hit3 = self.lib.getTestLinkHit3(type_constrain)
         hit1 = self.lib.getTestLinkHit1(type_constrain)
         if rank_file:
-            self._write_ranks(rank_file, dumped, (mrr, mr, hit10, hit3, hit1))
+            self.rank_mismatch = self._write_ranks(rank_file, dumped, (mrr, mr, hit10, hit3, hit1))
         return mrr, mr, hit10, hit3, hit1
 
     def _load_filters(self):

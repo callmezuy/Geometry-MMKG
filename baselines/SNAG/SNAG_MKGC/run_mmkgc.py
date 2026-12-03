@@ -2,7 +2,7 @@ from email.generator import Generator
 import torch
 import mmkgc
 from mmkgc.config import Trainer, Tester
-from mmkgc.config.ValidSelector import ValidSelector
+from mmkgc.config.ValidSelector import ValidSelector, load_learnable, write_record
 from mmkgc.module.model import AdvMixRotatE
 from mmkgc.module.loss import MarginLoss, SigmoidLoss
 from mmkgc.module.strategy import NegativeSampling
@@ -12,9 +12,13 @@ from args import get_args
 import os.path as osp
 import os
 import pdb
+import sys
+import time
 
 if __name__ == "__main__":
     args = get_args()
+    if (args.best_ckpt or args.record) and args.select_on != "valid":
+        sys.exit("-best_ckpt / -record need -select_on valid")
     this_dir = osp.dirname(__file__)
     # change
     data_root = osp.abspath(osp.join(this_dir, '..', '..', 'data', ''))
@@ -86,21 +90,38 @@ if __name__ == "__main__":
         checkpoint_dir=args.save
     )
 
-    if args.select_on == "valid":
-        trainer.valid_selector = ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
-                                               patience=args.patience, max_triples=args.valid_max,
-                                               seed=args.seed, log=logger.info)
-    trainer.run()  # with select_on=valid: best-validation weights; MRR in the file name is VALID MRR
-
-    save_dir = f"{args.save}-MRR{trainer.Loss_log.get_acc()}"
-    if not osp.exists(save_dir):
-        # kge_score.save_checkpoint(save_dir)
-        torch.save(trainer.best_model_wts, f"{args.save}-MRR{trainer.Loss_log.get_acc()}")
+    if args.test_only:
+        # no training and no <save>-MRR<x> reload: load the weights saved by -best_ckpt, then test once
+        load_learnable(kge_score, args.test_only)
+    else:
+        if args.select_on == "valid":
+            trainer.valid_selector = ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
+                                                   patience=args.patience, max_triples=args.valid_max,
+                                                   seed=args.seed, log=logger.info, batch=args.valid_batch)
+        t0 = time.time()
+        trainer.run()  # with select_on=valid: best-validation weights; MRR in the file name is VALID MRR
+        seconds = time.time() - t0
+        if args.best_ckpt:
+            trainer.valid_selector.save_best(args.best_ckpt)
+        if not args.skip_test:
+            save_dir = f"{args.save}-MRR{trainer.Loss_log.get_acc()}"
+            if not osp.exists(save_dir):
+                # kge_score.save_checkpoint(save_dir)
+                torch.save(trainer.best_model_wts, f"{args.save}-MRR{trainer.Loss_log.get_acc()}")
+            kge_score.load_checkpoint(save_dir)
 
     # test the model
-    kge_score.load_checkpoint(save_dir)
-    tester = Tester(model=kge_score, data_loader=test_dataloader, use_gpu=True)
-    mrr, mr, hit10, hit3, hit1 = tester.run_link_prediction(type_constrain=False, rank_file=args.rank_file or None)
-    logger.info(f"mrr:{mrr},\t mr:{mr},\t hit10:{hit10},\t hit3:{hit3},\t hit1:{hit1}")
-    logger.info(f"{mrr}\t{mr}\t{hit10}\t{hit3}\t{hit1}")
+    tested = bool(args.test_only) or not args.skip_test
+    mismatch = 0.0
+    if tested:
+        tester = Tester(model=kge_score, data_loader=test_dataloader, use_gpu=True)
+        mrr, mr, hit10, hit3, hit1 = tester.run_link_prediction(type_constrain=False, rank_file=args.rank_file or None)
+        mismatch = tester.rank_mismatch
+        logger.info(f"mrr:{mrr},	 mr:{mr},	 hit10:{hit10},	 hit3:{hit3},	 hit1:{hit1}")
+        logger.info(f"{mrr}	{mr}	{hit10}	{hit3}	{hit1}")
+    if args.record and not args.test_only:
+        write_record(args.record, trainer.valid_selector,
+                     {"epochs": args.epoch, "seconds": seconds, "tested": tested, "args": vars(args)})
     logger.info(" -------------------- finish! -------------------- ")
+    if mismatch > 1e-4:
+        sys.exit(4)  # rank files and record are written; the queue stops on exit code 4

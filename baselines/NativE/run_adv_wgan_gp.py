@@ -1,6 +1,8 @@
+import sys
+import time
 import torch
 from mmkgc.config import Tester, WCGTrainerGP
-from mmkgc.config.ValidSelector import ValidSelector
+from mmkgc.config.ValidSelector import ValidSelector, load_learnable, write_record
 from mmkgc.module.model import AdvRelRotatE
 from mmkgc.module.loss import SigmoidLoss
 from mmkgc.module.strategy import NegativeSamplingGP
@@ -12,6 +14,8 @@ from args import get_args
 if __name__ == "__main__":
     args = get_args()
     print(args)
+    if (args.best_ckpt or args.record) and args.select_on != "valid":
+        sys.exit("-best_ckpt / -record need -select_on valid")
     # set the seed
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed_all(args.seed)
@@ -68,13 +72,32 @@ if __name__ == "__main__":
         mu=args.mu
     )
 
-    if args.select_on == "valid":
-        trainer.valid_selector = ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
-                                               patience=args.patience, max_triples=args.valid_max, seed=args.seed)
-    trainer.run()  # with select_on=valid the best-validation weights are restored here
-    kge_score.save_checkpoint(args.save)
+    if args.test_only:
+        # no training: load the weights saved by -best_ckpt, then test once
+        load_learnable(kge_score, args.test_only)
+    else:
+        if args.select_on == "valid":
+            trainer.valid_selector = ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
+                                                   patience=args.patience, max_triples=args.valid_max, seed=args.seed,
+                                                   batch=args.valid_batch)
+        t0 = time.time()
+        trainer.run()  # with select_on=valid the best-validation weights are restored here
+        seconds = time.time() - t0
+        if args.best_ckpt:
+            trainer.valid_selector.save_best(args.best_ckpt)
+        if not args.skip_test:
+            kge_score.save_checkpoint(args.save)
+            kge_score.load_checkpoint(args.save)
 
     # test the model
-    kge_score.load_checkpoint(args.save)
-    tester = Tester(model=kge_score, data_loader=test_dataloader, use_gpu=True)
-    tester.run_link_prediction(type_constrain=False, rank_file=args.rank_file or None)
+    tested = bool(args.test_only) or not args.skip_test
+    mismatch = 0.0
+    if tested:
+        tester = Tester(model=kge_score, data_loader=test_dataloader, use_gpu=True)
+        tester.run_link_prediction(type_constrain=False, rank_file=args.rank_file or None)
+        mismatch = tester.rank_mismatch
+    if args.record and not args.test_only:
+        write_record(args.record, trainer.valid_selector,
+                     {"epochs": args.epoch, "seconds": seconds, "tested": tested, "args": vars(args)})
+    if mismatch > 1e-4:
+        sys.exit(4)  # rank files and record are written; the queue stops on exit code 4

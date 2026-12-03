@@ -20,6 +20,7 @@ No model file (`mmkgc/module/model/*`) appears in either diff.
 | `mmkgc/config/Tester.py` | `rank_file=`: also write per-triple filtered ranks (strict rule, no type constraint) | evaluation |
 | `args.py` | `-rank_file`, `-select_on {valid,original}`, `-valid_steps`, `-patience`, `-valid_max` | evaluation / selection |
 | `run_adv_wgan_gp{,_3modal,_4modal}.py` | attach ValidSelector; pass `rank_file` | evaluation / selection |
+| `args.py`, `run_adv_wgan_gp.py` | tuning protocol flags: `-skip_test {0,1}` (no test run, no rank file), `-best_ckpt <path>` (save the best-validation learnable weights), `-test_only <path>` (no training: load those weights, test once), `-record <path>` (JSON run record), `-valid_batch N` (queries per batch of the Python validation ranking; ranks identical to N = 1). Tie rule of the Python ranks (`ValidSelector.filtered_rank`, `Tester`): rank = 1 + #better + 0.5 * #equal (other true answers excluded); identical to the strict rule for continuous scores. `Tester.run_link_prediction` keeps `rank_mismatch` (|MRR C++ - MRR Python|); the run scripts exit with code 4 above 1e-4, after the rank file and record are written. | evaluation protocol / checkpoint selection |
 | `run_adv_wgan_gp.py`, `run_adv_wgan_gp_3modal.py` | `TestDataLoader(..., "link", False)`: existing flag, so `type_constrain.txt` is not needed (test already uses `type_constrain=False`) | existing flag |
 | `run_*.py`, `mmkgc/module/BaseModule.py` | `torch.load(..., weights_only=False)` | library compatibility (PyTorch >= 2.6) |
 
@@ -56,6 +57,7 @@ No model file (`mmkgc/module/model/*`) appears in either diff.
 | `mmkgc/config/Tester.py` | `rank_file=` (same code as NativE) | evaluation |
 | `args.py` | `-rank_file`, `-select_on`, `-valid_steps`, `-patience`, `-valid_max` | evaluation / selection |
 | `run_mmkgc.py`, `run_mmkgc_test.py` | attach ValidSelector; pass `rank_file` | evaluation / selection |
+| `args.py`, `run_mmkgc.py` | tuning protocol flags: `-skip_test {0,1}` (no test run, no rank file), `-best_ckpt <path>` (save the best-validation learnable weights), `-test_only <path>` (no training: load those weights, test once), `-record <path>` (JSON run record), `-valid_batch N` (queries per batch of the Python validation ranking; ranks identical to N = 1) (not through the `<save>-MRR<x>` reload). Same tie rule and exit code 4 as NativE | evaluation protocol / checkpoint selection |
 
 - In `valid` mode the `-MRR<x>` suffix of the checkpoint name is the **validation** MRR.
 

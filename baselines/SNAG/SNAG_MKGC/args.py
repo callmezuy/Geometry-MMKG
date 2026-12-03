@@ -23,6 +23,12 @@ def get_args():
     arg.add_argument('-valid_steps', type=int, default=10, help='evaluate on valid every N epochs')
     arg.add_argument('-patience', type=int, default=0, help='early stop after N evaluations without improvement (0 = off)')
     arg.add_argument('-valid_max', type=int, default=0, help='evaluate on a seeded random subset of N valid triples (0 = all)')
+    arg.add_argument('-valid_batch', type=int, default=16, help='queries per batch in the Python validation ranking (1 = per query; ranks are identical)')
+    # [Geometry-MMKG] tuning protocol flags
+    arg.add_argument('-skip_test', type=int, default=0, choices=[0, 1], help='1: no test run and no rank file (tune / author runs)')
+    arg.add_argument('-best_ckpt', type=str, default='', help='after training, save the best-validation learnable weights here')
+    arg.add_argument('-test_only', type=str, default='', help='no training: load these weights (from -best_ckpt) and test once')
+    arg.add_argument('-record', type=str, default='', help='write the JSON run record (validation history, best epoch, seconds, args) here')
     arg.add_argument('-missing_rate', type=float, default=0.8)
     arg.add_argument('-postfix', type=str, default='')
     arg.add_argument('-con_temp', type=float, default=0)
