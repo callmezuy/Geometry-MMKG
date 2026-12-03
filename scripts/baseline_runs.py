@@ -173,6 +173,7 @@ def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
     B = _budget(baseline, dataset)
+    records = [r for r in records if r["seed"] == SEED]   # tune records only: formal seeds are never chosen
     grid = _grid_records(records, B)
     if mode == "base":
         skip_author = any(bt.reusable(r, B) for r in records)
@@ -202,9 +203,11 @@ def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
     if chosen is None:
         return []
     reused = bool(chosen.get("reused"))
-    ep = B if reused else chosen["epochs"]
+    # official seeds use B (or 2B after a convergence rerun); an author run of any other length counts as B
+    ep = chosen["epochs"] if chosen["epochs"] in (B, 2 * B) and not reused else B
     if mode == "test":
-        return [] if reused else [_spec(baseline, dataset, scenario, chosen["lr"], chosen["axis2"], ep, "test")]
+        return [] if reused else [_spec(baseline, dataset, scenario, chosen["lr"], chosen["axis2"],
+                                                 chosen["epochs"], "test")]
     return [_spec(baseline, dataset, scenario, chosen["lr"], chosen["axis2"], ep, "formal", seed)
             for seed in bt.OFFICIAL_SEEDS[dataset]]
 

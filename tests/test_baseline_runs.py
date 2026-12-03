@@ -156,6 +156,37 @@ def test_plan_test_and_formal():
     assert br.plan_runs("native", "FB15k-237-IMG", "control", "test", []) == []
 
 
+def test_formal_epochs_of_author_choice_and_seed_filter():
+    key = ("snag", "MKG-Y")
+    old = bt.BUDGETS.get(key)
+    bt.BUDGETS[key] = 2000
+    try:
+        au = _rec("snag", 1e-4, 12, 8000, 1500, 0.40)   # unflagged author run, reusable
+        f = br.plan_runs("snag", "MKG-Y", "control", "formal", [au])
+        assert f == [] or all(s.epochs == 2000 for s in f)
+        t = br.plan_runs("snag", "MKG-Y", "control", "test", [au])
+        assert len(t) == 1 and t[0].epochs == 8000
+        bt.OFFICIAL_SEEDS["MKG-Y"], keep = (43, 44), bt.OFFICIAL_SEEDS["MKG-Y"]
+        try:
+            f = br.plan_runs("snag", "MKG-Y", "control", "formal", [au])
+            assert [s.epochs for s in f] == [2000, 2000]
+            rr = _rec("snag", 1e-4, 12, 4000, 3000, 0.45)   # 2B rerun is chosen
+            f = br.plan_runs("snag", "MKG-Y", "control", "formal", [au, rr])
+            assert [s.epochs for s in f] == [4000, 4000]
+            ft = _rec("snag", 3e-4, 12, 2000, 1000, 0.99, seed=43)   # formal record never chosen
+            f = br.plan_runs("snag", "MKG-Y", "control", "formal", [au, rr, ft])
+            assert [(s.lr, s.epochs) for s in f] == [(1e-4, 4000)] * 2
+        finally:
+            bt.OFFICIAL_SEEDS["MKG-Y"] = keep
+    finally:
+        if old is None:
+            del bt.BUDGETS[key]
+        else:
+            bt.BUDGETS[key] = old
+    assert len(br.plan_runs("native", "FB15k-237-IMG", "control", "base",
+                            [_rec("native", 3e-4, 8, 500, 300, 0.9, seed=43)])) == 6
+
+
 def test_pending():
     a = _spec("native", "FB15k-237-IMG", "tune", epochs=500)
     b = _spec("native", "FB15k-237-IMG", "tune", epochs=500, lr=3e-4)
