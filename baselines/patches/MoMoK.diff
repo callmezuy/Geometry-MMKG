@@ -1,16 +1,17 @@
 diff --git a/train.py b/train.py
-index 2226f47..1f00138 100644
+index 2226f47..1ebe952 100644
 --- a/train.py
 +++ b/train.py
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,8 @@
  import argparse
 +import copy
++import json  # [Geometry-MMKG] run record
 +import os  # [Geometry-MMKG] resume
 +import random
  import time
  
  import numpy as np
-@@ -51,7 +54,14 @@ def parse_args():
+@@ -51,7 +55,21 @@ def parse_args():
          'n_exp': 3,
          'mu': 0.0001,
          'img_dim': 256,
@@ -22,19 +23,49 @@ index 2226f47..1f00138 100644
 +        'select_on': 'valid',
 +        'rank_file': '',
 +        # [Geometry-MMKG] resume file: written after every evaluation, restored at start if it exists
-+        'resume': ''
++        'resume': '',
++        # [Geometry-MMKG] protocol flags. skip_test 1: no test evaluation and no rank file (tuning runs; needs
++        # select_on valid). best_ckpt: save the best-validation weights there. test_only: no training, load these
++        # weights, test once (writes rank_file), exit. record: JSON run record (history of valid MRR per evaluation).
++        'skip_test': 0,
++        'best_ckpt': '',
++        'test_only': '',
++        'record': ''
      }
  
      parser = argparse.ArgumentParser()
-@@ -64,6 +74,7 @@ args = parse_args()
+@@ -62,8 +80,16 @@ def parse_args():
+ 
+ args = parse_args()
  print(args)
++# [Geometry-MMKG] a tuning run must never produce a test metric; a best checkpoint exists only when selecting on valid
++if args.skip_test and args.select_on != 'valid':
++    raise SystemExit('--skip_test 1 needs --select_on valid')
++if args.best_ckpt and args.select_on != 'valid':
++    raise SystemExit('--best_ckpt needs --select_on valid')
++if args.test_only and args.skip_test:
++    raise SystemExit('--test_only and --skip_test 1 contradict each other')
  np.random.seed(args.seed)
  torch.manual_seed(args.seed)
 +random.seed(args.seed)  # [Geometry-MMKG] MIEstimator samples experts with random.sample
  args.device = 'cuda:' + str(args.cuda) if int(args.cuda) >= 0 else 'cpu'
  print(f'Using: {args.device}')
  torch.cuda.set_device(args.cuda)
-@@ -109,9 +120,34 @@ def train_decoder(args):
+@@ -104,14 +130,49 @@ def train_decoder(args):
+         model = model.to(args.device)
+         estimator = estimator.to(args.device)
+ 
++    if args.test_only:
++        # [Geometry-MMKG] no training: load the saved weights and test once
++        model.load_state_dict(torch.load(args.test_only, map_location='cpu'))
++        model.eval()
++        test_metrics = corpus.get_protocol_metrics(model, 'test', rank_file=args.rank_file or None)
++        print('\n'.join(['Test set results:', model.format_metrics(test_metrics, 'test')]))
++        return
++
+     # Train Model
+     t_total = time.time()
++    history, seconds_before = [], 0.0  # [Geometry-MMKG] history: [epoch, valid MRR] per evaluation, epoch 1-based
      counter = 0
      best_val_metrics = model.init_metric_dict()
      best_test_metrics = model.init_metric_dict()
@@ -47,7 +78,7 @@ index 2226f47..1f00138 100644
 +        # [Geometry-MMKG] restore the state written below; the batch order also needs the current order of
 +        # corpus.train_indices, which shuffle() permutes in place every epoch
 +        s = torch.load(args.resume, map_location='cpu', weights_only=False)
-+        keep = ('resume', 'cuda', 'device', 'rank_file', 'save', 'img', 'desp', 'entity2id', 'relation2id')
++        keep = ('resume', 'cuda', 'device', 'rank_file', 'save', 'record', 'best_ckpt', 'test_only', 'img', 'desp', 'entity2id', 'relation2id')
 +        diff = [k for k, v in s['args'].items() if k not in keep and vars(args).get(k) != v]
 +        assert not diff, 'resume file was written with other arguments: {}'.format(diff)
 +        model.load_state_dict(s['model'])
@@ -59,6 +90,7 @@ index 2226f47..1f00138 100644
 +        corpus.train_indices = [by_key[k] for k in s['train_order']]
 +        best_val_metrics, best_test_metrics = s['best_val_metrics'], s['best_test_metrics']
 +        best_state, best_epoch = s['best_state'], s['best_epoch']
++        history, seconds_before = s.get('history', []), s.get('seconds', 0.0)
 +        random.setstate(s['rng']['python'])
 +        np.random.set_state(s['rng']['numpy'])
 +        torch.set_rng_state(s['rng']['torch'])
@@ -70,7 +102,7 @@ index 2226f47..1f00138 100644
      for epoch in training_range:
          model.train()
          epoch_loss = []
-@@ -144,12 +180,24 @@ def train_decoder(args):
+@@ -144,12 +205,25 @@ def train_decoder(args):
          training_range.set_postfix(loss="main: {:.5} mi: {:.5}".format(sum(epoch_loss), sum(epoch_mi_loss)))
          lr_scheduler.step()
  
@@ -81,6 +113,7 @@ index 2226f47..1f00138 100644
 +                epoch + 1, sum(epoch_loss) / len(epoch_loss), time.time() - t))
 +            model.eval()
 +            val_metrics = corpus.get_protocol_metrics(model, 'val')
++            history.append([epoch + 1, float(val_metrics['MRR'])])
 +            if val_metrics['MRR'] > best_val_metrics['MRR']:
 +                best_val_metrics, best_epoch = val_metrics, epoch + 1
 +                best_state = copy.deepcopy({k: v.detach().cpu() for k, v in model.state_dict().items()})
@@ -97,7 +130,7 @@ index 2226f47..1f00138 100644
              if val_metrics['MRR'] > best_test_metrics['MRR']:
                  best_test_metrics['MRR'] = val_metrics['MRR']
              if val_metrics['MR'] < best_test_metrics['MR']:
-@@ -164,9 +212,30 @@ def train_decoder(args):
+@@ -164,9 +238,51 @@ def train_decoder(args):
                  best_test_metrics['Hits@100'] = val_metrics['Hits@100']
              print('\n'.join(['Epoch: {:04d}'.format(epoch + 1), model.format_metrics(val_metrics, 'test')]))
              print("\n\n")
@@ -109,6 +142,7 @@ index 2226f47..1f00138 100644
 +                     'train_order': [tuple(x['triple']) for x in corpus.train_indices],
 +                     'best_val_metrics': best_val_metrics, 'best_test_metrics': best_test_metrics,
 +                     'best_state': best_state, 'best_epoch': best_epoch,
++                     'history': history, 'seconds': seconds_before + time.time() - t_total,
 +                     'rng': {'python': random.getstate(), 'numpy': np.random.get_state(),
 +                             'torch': torch.get_rng_state(),
 +                             'cuda': torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None},
@@ -118,7 +152,27 @@ index 2226f47..1f00138 100644
 +            os.replace(args.resume + '.tmp', args.resume)
  
  
++    seconds = seconds_before + time.time() - t_total  # [Geometry-MMKG] training wall time, summed over resumes
      print('Total time elapsed: {:.4f}s'.format(time.time() - t_total))
++    if args.best_ckpt:
++        torch.save(best_state, args.best_ckpt + '.tmp')
++        os.replace(args.best_ckpt + '.tmp', args.best_ckpt)
++    def write_record():
++        if args.record:  # written last: a record means the run finished, test included
++            record = {'every': args.eval_freq, 'history': history, 'best_epoch': best_epoch,
++                      'best_valid_mrr': float(best_val_metrics['MRR']), 'stopped_early': False,
++                      'epochs': args.epochs, 'seconds': seconds,
++                      'tested': args.select_on == 'valid' and not args.skip_test,
++                      'args': {k: v for k, v in vars(args).items()
++                               if isinstance(v, (int, float, str, bool, type(None)))}}
++            with open(args.record + '.tmp', 'w') as f:
++                json.dump(record, f, indent=1)
++            os.replace(args.record + '.tmp', args.record)
++    if args.skip_test:
++        print('Best valid epoch {}'.format(best_epoch))
++        print('\n'.join(['Val set results:', model.format_metrics(best_val_metrics, 'val')]))
++        write_record()
++        return
 +    if args.select_on == 'valid':
 +        # [Geometry-MMKG] restore the best-validation weights and evaluate on test once
 +        model.load_state_dict(best_state)
@@ -128,6 +182,14 @@ index 2226f47..1f00138 100644
      if not best_test_metrics:
          model.eval()
          estimator.eval()
+@@ -176,6 +292,7 @@ def train_decoder(args):
+     print('\n'.join(['Test set results:', model.format_metrics(best_test_metrics, 'test')]))
+     print("\n\n\n\n\n\n")
+ 
++    write_record()
+     if args.save:
+         torch.save(model.state_dict(), f'./checkpoint/{args.dataset}/{args.model}.pth')
+         print('Saved model!')
 diff --git a/utils/data_loader.py b/utils/data_loader.py
 index cfdc44b..93faa36 100644
 --- a/utils/data_loader.py
