@@ -14,7 +14,9 @@ filtered ranks over ALL entities, head + tail pooled, no type constraint, half t
 (rank = 1 + #entities with a strictly lower score + 0.5 * #entities with an equal score, the
 true answer and the other true answers from train+valid+test excluded). The rule is identical
 to the strict one for continuous scores; it only differs on exact ties.
-Queries are scored in batches (one predict call per batch) with ranks identical to batch=1.
+Queries are scored in batches (one predict call per batch). Equality with batch=1 is tested on a
+toy model (tests/test_valid_selector.py) and checked on real models by the Molab smoke run
+(batch 1 vs 16); any difference is to be reported, never tolerated.
 
 This file is identical in baselines/NativE/mmkgc/config/ and baselines/SNAG/SNAG_MKGC/mmkgc/config/.
 """
@@ -90,7 +92,7 @@ class ValidSelector(object):
     (seeded) of the validation split, for very large graphs (Spatial-VG).
     """
 
-    def __init__(self, in_path, split="valid2id.txt", every=10, patience=0, max_triples=0, seed=0, log=print, batch=64):
+    def __init__(self, in_path, split="valid2id.txt", every=10, patience=0, max_triples=0, seed=0, log=print, batch=16):
         self.every = max(1, int(every))
         self.patience = int(patience)
         self.log = log
