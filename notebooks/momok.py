@@ -19,8 +19,8 @@ def _():
         commit cố định cộng diff của mình (`baselines/patches/MoMoK.diff`: ma trận nhãn dựng trên GPU, chọn
         checkpoint theo valid, rank chặt, chạy tiếp khi bị ngắt; bảng thay đổi trong `baselines/PROVENANCE.md`).
 
-        `scripts/momok_molab_run.sh` chạy lần lượt 6 lần chạy (lệnh README của MKG-Y: lr 5e-4, mu 1e-4, dim 300,
-        2000 epoch trừ lần 5):
+        `scripts/momok_molab_run.sh` chạy lần lượt 7 lần chạy (lệnh README của MKG-Y: lr 5e-4, mu 1e-4, dim 300,
+        2000 epoch trừ lần 5 và 7):
         1. MKG-Y, đặc trưng gốc của tác giả, `--select_on original` (như code gốc: lấy giá trị tốt nhất của từng
            metric qua các lần đánh giá trên test). Đối chiếu bài báo: MRR 37,91, H@1 35,09.
         2. Như 1 nhưng `--select_on valid`: đặc trưng gốc, giao thức của mình (chọn trên valid, rank chặt).
@@ -28,6 +28,8 @@ def _():
         4. MKG-Y v0 (đặc trưng của mình), Control, seed 42: như 3.
         5. Như 4 nhưng 4000 epoch: ở lần 4, valid của MKG-Y vẫn còn tăng ở epoch 2000.
         6. Spatial-VRD-Trans v0, Control, seed 42: lần chạy config gốc để chốt số epoch cho bộ này (khoảng 8,5 giờ).
+        7. Như 6 nhưng chỉ 1300 epoch (khoảng 5 giờ): lần 6 mất dòng valid trước epoch 1300 khi bị ngắt, lần này lấy lại
+           đường valid để chốt số epoch.
 
         Mỗi lần chạy lưu trạng thái lên repo private `callmezuy/momok-resume` sau mỗi lần đánh giá (100 epoch).
         Kết quả (log, rank, metric) lên `geometry-mmkg-results/momok/<dataset>/<run>/`.
@@ -123,6 +125,97 @@ def _(mo, os, re, refresh):
         "### Các bước\n```\n" + _steps + "\n```\n### Các lần chạy\n" + "\n\n".join(_parts)
         + ("\n### Sao lưu\n```\n" + "\n".join(_backup) + "\n```\n" if _backup else "")
     )
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md(
+        """
+        ## Tune baseline (MoMoK): lưới lr x mu, chọn theo valid, test một lần
+
+        Chạy `scripts/baseline_molab_run.py momok` ở nền (tự dựng thư viện, tải dữ liệu, đẩy record lên
+        `geometry-mmkg-results/momok-tune/`). Chế độ: `author` = lệnh gốc của tác giả, `base` / `edge` = lưới chính /
+        mở rộng biên, `converge` = chạy lại gấp đôi epoch khi chưa hội tụ, `test` = test một lần cho cấu hình đã
+        chọn, `formal` = seed chính thức, `smoke` = chạy thử ngắn. Ô đã có record trên HF thì được bỏ qua.
+        """
+    )
+    return
+
+
+@app.cell
+def _(REPO_ROOT, mo, os):
+    import sys as _sys
+    _sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import baseline_notebook as bnb
+    import baseline_runs as brn
+    import baseline_tune as btn
+    _cells = btn.CELLS["momok"]
+    tune_datasets = mo.ui.multiselect(options=list(_cells), value=list(_cells)[:1], label="Dataset")
+    tune_scenarios = mo.ui.multiselect(
+        options=sorted({s for v in _cells.values() for s in v}), value=["control"], label="Kịch bản")
+    tune_mode = mo.ui.dropdown(options=list(brn.MODES), value="base", label="Chế độ")
+    tune_epochs = mo.ui.number(start=0, stop=100000, value=0, label="Epoch (chỉ chế độ author; 0 = của tác giả)")
+    tune_dry = mo.ui.checkbox(label="Chỉ liệt kê lệnh (--dry-run)")
+    tune_token = mo.ui.text(kind="password", label="HF token (quyền write)", full_width=True)
+    tune_btn = mo.ui.run_button(label="▶ Chạy / chạy tiếp tune MoMoK")
+    mo.vstack([mo.hstack([tune_datasets, tune_scenarios, tune_mode]), mo.hstack([tune_epochs, tune_dry]),
+               tune_token, tune_btn])
+    return (bnb, brn, btn, tune_btn, tune_datasets, tune_dry, tune_epochs, tune_mode, tune_scenarios, tune_token)
+
+
+@app.cell
+def _(REPO_ROOT, bnb, brn, btn, mo, os, tune_btn, tune_datasets, tune_dry, tune_epochs, tune_mode,
+      tune_scenarios, tune_token):
+    # Launch detached (never inside the cell); the token only lives in the child's environment.
+    mo.stop(not tune_btn.value, mo.md("⏸ Chọn ô, nhập token rồi bấm ▶."))
+    _tok = tune_token.value.strip()
+    mo.stop(not _tok, mo.md("⚠ Chưa nhập HF token: nhập, nhấn Enter, rồi bấm ▶ lại."))
+    _ds, _sc = list(tune_datasets.value), list(tune_scenarios.value)
+    mo.stop(not _ds or not _sc, mo.md("⚠ Chọn ít nhất một dataset và một kịch bản."))
+    _bad = [(d, s) for d in _ds for s in _sc if s not in btn.CELLS["momok"][d]]
+    mo.stop(bool(_bad), mo.md(f"⚠ Ô không tồn tại (dataset, kịch bản): {_bad}"))
+    _argv = brn.runner_command("momok", _ds, _sc, tune_mode.value)
+    import sys as _s
+    _argv[0] = _s.executable
+    if tune_mode.value == "author" and tune_epochs.value:
+        _argv += ["--epochs", str(int(tune_epochs.value))]
+    if tune_dry.value:
+        _argv.append("--dry-run")
+    TUNE_RUNS = "/marimo/runs/momok"
+    _msg = bnb.launch(_argv, TUNE_RUNS, {**os.environ, "HF_TOKEN": _tok, "REPO_ROOT": REPO_ROOT},
+                      baseline="momok", cwd=REPO_ROOT)
+    mo.md(_msg)
+    return (TUNE_RUNS,)
+
+
+@app.cell
+def _(mo):
+    tune_refresh = mo.ui.refresh(options=["1m", "5m"], default_interval="1m", label="Làm mới tiến độ tune")
+    tune_refresh
+    return (tune_refresh,)
+
+
+@app.cell
+def _(bnb, mo, tune_refresh):
+    tune_refresh
+    mo.md("### Tiến độ tune (progress.txt)\n```\n" + bnb.progress("/marimo/runs/momok") + "\n```")
+    return
+
+
+@app.cell
+def _(mo):
+    tune_summary_btn = mo.ui.run_button(label="Tóm tắt kết quả tune MoMoK trên HF")
+    tune_summary_btn
+    return (tune_summary_btn,)
+
+
+@app.cell
+def _(bnb, mo, tune_datasets, tune_scenarios, tune_summary_btn, tune_token):
+    # Summary of the records already on HF (read-only; needs a token that can read the results repo).
+    mo.stop(not tune_summary_btn.value, mo.md("⏸ Bấm nút để tóm tắt."))
+    mo.stop(not tune_token.value.strip(), mo.md("⚠ Nhập HF token trước."))
+    mo.md(bnb.summary_md("momok", list(tune_datasets.value), list(tune_scenarios.value), tune_token.value.strip()))
     return
 
 
