@@ -2,6 +2,9 @@
 Restartable background queue of the baselines NativE, SNAG and MoMoK on Molab (RESEARCH_PLAN.md P3, spec 5.3 / 5.9).
   python scripts/baseline_molab_run.py <native|snag|momok> --datasets FB15k-237-IMG ... --scenarios control dmean ...
       --mode <author|base|edge|converge|test|formal|smoke> [--epochs N] [--dry-run]
+  python scripts/baseline_molab_run.py native --datasets FB15k-237-IMG --scenarios control dmean --mode reuse-check
+      the old NativE author runs: with no tied candidate on valid and test for the old checkpoint the run is reused and
+      its record goes to native-tune/ (spec 5.8); with any tie nothing is uploaded and the author point is run again.
 Env: HF_TOKEN, REPO_ROOT (default /marimo/Geometry-MMKG), RUNS_DIR (default /marimo/runs/<baseline>),
 MOMOK_DIR (default /marimo/baselines/MoMoK), DATA_ROOT (default /marimo/data).
 The plan comes from scripts/baseline_runs.plan_runs on the run records of the cell on HF; a spec is done when its result
@@ -19,6 +22,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import baseline_records as rr  # noqa: E402
 import baseline_runs as br  # noqa: E402
 import baseline_tune as bt  # noqa: E402
 
@@ -312,6 +316,46 @@ def run_cell(api, execute, b, ds, sc, mode, recs, specs, runs_dir, repo_root, cw
     return "ok"
 
 
+# ---- reuse-check (the old NativE author runs) ------------------------------------------------------------------------
+
+def reuse_check(api, dataset, scenario, runs_dir, ties_fn, fetch_fn=fetch, log=print):
+    """Decide whether the old author run of a NativE cell (baseline_records.REUSED) can be the author point of the tune.
+    ties_fn(entry, work_dir) -> (ties_valid, ties_test): tied candidates of its checkpoint on valid and test. The record
+    (log of the old run, ties) is uploaded through the path guard to native-tune/ ONLY when both are 0; otherwise nothing
+    is uploaded and the cell is planned as a normal run. Returns True when the record was uploaded (or already there)."""
+    b = "native"
+    entry = rr.REUSED[(b, dataset, scenario)]
+    d = os.path.join(runs_dir, f"reuse-check_{dataset}_{scenario}")
+    os.makedirs(d, exist_ok=True)
+    spec, rec = rr.make_record(b, dataset, scenario, fetch_fn(api, entry["log"], os.path.join(d, "_dl")), entry)
+    path = f"{br.hf_dir(spec)}/record_{br.stem(spec)}.json"
+    if path in set(api.list_repo_files(RESULTS_REPO, repo_type="dataset")):
+        note(runs_dir, f"reuse-check {scenario}: record already on HF, nothing to do", log)
+        return True
+    tv, tt = ties_fn(entry, d)
+    rec.update(ties_valid=int(tv), ties_test=int(tt))
+    if tv or tt:
+        rerun = "mode author" if scenario == "control" else "mode base"
+        note(runs_dir, f"FAIL reuse-check {scenario}: {tv + tt} ties — not reusable; {rerun} will rerun it", log)
+        return False
+    local = os.path.join(d, os.path.basename(path))
+    with open(local, "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1)
+    upload(api, local, path, f"native {br.stem(spec)}: reused run, 0 ties")
+    note(runs_dir, f"reuse-check {scenario}: 0 ties on valid and test, record uploaded", log)
+    return True
+
+
+def native_ties_fn(api, repo_root, data_name_of):
+    """Real ties_fn (Molab, needs the C++ library and the prepared data): downloads the old full checkpoint (read only)
+    and counts the ties with baseline_records.native_ties."""
+    def ties(entry, d):
+        ckpt = fetch(api, entry["checkpoint"], os.path.join(d, "_dl"))
+        lr, margin = bt.SPECS["native"]["author"]
+        return rr.native_ties(cwd_of("native", repo_root, ""), data_name_of(entry), ckpt, dim=250, margin=float(margin))
+    return ties
+
+
 # ---- dry run -----------------------------------------------------------------------------------------------------
 
 def estimate_seconds(spec, records):
@@ -445,12 +489,35 @@ def prepare(baseline, dataset, scenario, repo_root, data_root, momok_dir):
     subprocess.run([sys.executable, script, "--data", data_dir, *target, "--visual", visual], check=True)
 
 
+def main_reuse_check(api, a, b, repo_root, runs_dir, momok_dir, data_root):
+    rc = 0
+    try:
+        setup(b, repo_root, momok_dir)
+        for ds in a.datasets:
+            for sc in a.scenarios:
+                if (b, ds, sc) not in rr.REUSED:
+                    note(runs_dir, f"skip reuse-check {ds}/{sc}: no old run")
+                    continue
+                try:
+                    prepare(b, ds, sc, repo_root, data_root, momok_dir)
+                    reuse_check(api, ds, sc, runs_dir, native_ties_fn(api, repo_root, lambda e, ds=ds, sc=sc:
+                                                                       br.dataset_name(b, ds, sc)))
+                except Exception as e:
+                    note(runs_dir, f"FAIL reuse-check {sc}: {e!r}; nothing uploaded")
+                    rc = 1
+    except Exception as e:
+        note(runs_dir, f"FAIL setup / reuse-check: {e!r}")
+        rc = 1
+    note(runs_dir, "ALLDONE" if rc == 0 else "STOPPED")
+    return rc
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("baseline", choices=BASELINES)
     ap.add_argument("--datasets", nargs="+", required=True, choices=sorted(bt.CELLS["native"]))
     ap.add_argument("--scenarios", nargs="+", required=True)
-    ap.add_argument("--mode", required=True, choices=br.MODES)
+    ap.add_argument("--mode", required=True, choices=br.MODES + ("reuse-check",))
     ap.add_argument("--epochs", type=int, default=None, help="author mode: override the authors' epochs")
     ap.add_argument("--dry-run", action="store_true", help="print the pending commands and estimates, run nothing")
     a = ap.parse_args(argv)
@@ -461,8 +528,18 @@ def main(argv=None):
     runs_dir = os.environ.get("RUNS_DIR", f"/marimo/runs/{b}")
     momok_dir = os.environ.get("MOMOK_DIR", "/marimo/baselines/MoMoK")
     data_root = os.environ.get("DATA_ROOT", "/marimo/data")
+    if a.mode == "reuse-check":
+        if b != "native" or any(ds != "FB15k-237-IMG" for ds in a.datasets):
+            sys.exit("reuse-check: only NativE on FB15k-237-IMG has old runs to check")
+        if a.dry_run:
+            for ds in a.datasets:
+                for sc in a.scenarios:
+                    print(f"would check {rr.REUSED[(b, ds, sc)]['name']} (ties on valid and test of the old checkpoint)")
+            return 0
     from huggingface_hub import HfApi
     api = HfApi(token=os.environ["HF_TOKEN"])
+    if a.mode == "reuse-check":
+        return main_reuse_check(api, a, b, repo_root, runs_dir, momok_dir, data_root)
     planned = plan_cells(api, b, a.datasets, a.scenarios, a.mode, a.epochs, runs_dir, strict=a.dry_run)
     if planned is None:
         return 1

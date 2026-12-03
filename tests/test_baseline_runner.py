@@ -438,6 +438,66 @@ def test_planning_errors_leave_a_trace():
     assert f"FAIL native/{DS}/control" in text and f"FAIL native/{DS}/dmean" in text and "reset" in text
 
 
+def _reuse_fetch(api, path, dest):
+    """Stands in for the HF download of the old NativE log (the real log lines of the first and last evaluations)."""
+    os.makedirs(dest, exist_ok=True)
+    local = os.path.join(dest, os.path.basename(path))
+    mrr = [0.3313, 0.3369, 0.34, 0.3393, 0.3396, 0.3379, 0.3385, 0.3378, 0.3388, 0.34, 0.3387, 0.3384, 0.3394, 0.3381,
+           0.3389, 0.3362, 0.3383, 0.3397, 0.3379, 0.337]
+    with open(local, "w", encoding="utf-8") as f:
+        for i, m in enumerate(mrr):
+            e = 50 * (i + 1) - 1
+            f.write(f"[ValidSelector] epoch {e}: valid MRR {m:.4f} | MR 1.0 | H@1 0.1 | H@10 0.2  "
+                    f"(best 0.3400 @ epoch {499 if e >= 499 else 149})\r")
+    return local
+
+
+def test_reuse_check_uploads_record_only_with_zero_ties():
+    runs, api, calls = tempfile.mkdtemp(), FakeApi(), []
+
+    def zero(entry, d):
+        calls.append(entry["name"])
+        return 0, 0
+    assert mr.reuse_check(api, DS, "control", runs, zero, _reuse_fetch, log=lambda m: None) is True
+    ups = [p for k, p in api.calls if k == "upload"]
+    assert len(ups) == 1 and ups[0].startswith("native-tune/FB15k-237-IMG/control/lr0.0001-m4-ep1000/record_")
+    rec = json.loads(api.content[ups[0]])
+    assert rec["ties_valid"] == 0 and rec["ties_test"] == 0 and rec["reused"] is True and rec["kind"] == "author"
+    assert rec["best_epoch"] == 500 and rec["test_ranks"].startswith("native/FB15k-237-IMG/ranks_native_")
+    assert calls == ["native_FB15k-237-IMG_control_seed42"]
+    # the record is the done file of the author spec: the runner plans nothing for it
+    spec = br.plan_runs("native", DS, "control", "author", [rec])[0]
+    assert br.pending([spec], api.files) == []
+    # a second call finds the record and does not check again
+    assert mr.reuse_check(api, DS, "control", runs, zero, _reuse_fetch, log=lambda m: None) is True
+    assert calls == ["native_FB15k-237-IMG_control_seed42"] and len([1 for k, _ in api.calls if k == "upload"]) == 1
+
+
+def test_reuse_check_with_any_tie_uploads_nothing_and_says_so():
+    for tv, tt in ((3, 0), (0, 2)):
+        runs, api = tempfile.mkdtemp(), FakeApi()
+        assert mr.reuse_check(api, DS, "control", runs, lambda e, d: (tv, tt), _reuse_fetch, log=lambda m: None) is False
+        assert api.calls == [] and api.files == set()
+        text = open(os.path.join(runs, "progress.txt"), encoding="utf-8").read()
+        assert f"FAIL reuse-check control: {tv + tt} ties — not reusable; mode author will rerun it" in text
+    runs, api = tempfile.mkdtemp(), FakeApi()
+    mr.reuse_check(api, DS, "dmean", runs, lambda e, d: (1, 0), _reuse_fetch, log=lambda m: None)
+    assert "FAIL reuse-check dmean: 1 ties" in open(os.path.join(runs, "progress.txt"), encoding="utf-8").read()
+    assert api.calls == []
+
+
+def test_reuse_check_mode_is_a_cli_mode_and_guarded_path():
+    import inspect
+    assert "reuse-check" in inspect.getsource(mr.main)
+    assert all(p.startswith(mr.PREFIXES) for p in ("native-tune/x",))
+    try:
+        mr.upload(FakeApi(), "x", "native/FB15k-237-IMG/record.json", "m")
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("native/ must stay write-protected")
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in sorted(globals().items()):
