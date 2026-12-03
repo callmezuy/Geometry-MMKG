@@ -61,7 +61,7 @@ Notebook trên Molab tải code từ GitHub `main`, nên **code chỉ có tác d
 
 Mọi mô hình (GeometryMMKG, NativE, SNAG, MKGformer, baseline mới) phải theo đúng các quy tắc sau:
 
-1. **Đánh giá:** filtered link prediction, xếp hạng **cả head lẫn tail** trên **toàn bộ** entity, `type_constrain=False`. Bằng điểm thì xếp chặt: rank = 1 + số ứng viên có điểm *tốt hơn hẳn*. Filter set gồm train ∪ valid ∪ test.
+1. **Đánh giá:** filtered link prediction, xếp hạng **cả head lẫn tail** trên **toàn bộ** entity, `type_constrain=False`. Luật bằng điểm (từ 27/11/2026): rank = 1 + số ứng viên điểm *tốt hơn* + ½ số ứng viên *bằng điểm* (đáp án đúng khác đã lọc, không tính); xem `RESEARCH_PLAN.md` mục "Luật bằng điểm" ở P3. Filter set gồm train ∪ valid ∪ test.
 2. **Chọn checkpoint theo MRR trên valid; test chỉ chạy đúng một lần.** NativE/SNAG: `-select_on valid` (mặc định). `-select_on original` chỉ dùng khi kiểm tra lại số của paper gốc (P3.0b).
 3. **Số liệu báo cáo chỉ lấy từ `scripts/compute_metrics.py`** chạy trên file rank CSV (`h_id,r_id,t_id,rank_head,rank_tail`), không lấy số in trong log.
    - GeometryMMKG: `save_ranks()` (notebook đã có sẵn).
@@ -164,9 +164,9 @@ Thứ tự chế độ (mỗi bước xong rồi mới sang bước sau):
 
 **SNAG `author`:** chạy `--dry-run` trước, với giây/epoch của lần `smoke`. `--epochs` = 8000 nếu ước lượng dưới 11 giờ, không thì giá trị lớn nhất trong {500, 1000, 2000, 4000, 8000} vừa dưới 11 giờ. Lần chạy nào ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
 
-**Kiểm `smoke` (từng baseline):**
-- Trong `<baseline>-smoke/` có đủ bản ghi JSON, checkpoint và file rank.
-- Log có dòng `Rank check` và không có `mismatch` (rank C++ và rank Python lệch quá 1e-4 MRR thì script thoát với mã 4 và hàng đợi dừng; không tự nới ngưỡng).
-- MRR valid chấm theo lô (mặc định 16) bằng đúng MRR chấm từng câu (batch 1: `-valid_batch 1` với NativE / SNAG) trên cùng checkpoint. Lệch thì báo, không tiếp tục.
+**Kiểm `smoke`:**
+- Mọi baseline: trong `<baseline>-smoke/` có đủ bản ghi JSON, checkpoint và file rank. **MoMoK chỉ kiểm bước này**: nó đã dùng luật nửa hạng trong `get_protocol_metrics`, không có rank C++ và không có cờ chấm valid theo lô, nên hai kiểm tra dưới không áp dụng.
+- Chỉ NativE / SNAG: log có dòng `Rank check` và không có `mismatch` (rank C++ và rank Python lệch quá 1e-4 MRR thì script thoát với mã 4 và hàng đợi dừng; không tự nới ngưỡng).
+- Chỉ NativE / SNAG: MRR valid chấm theo lô (mặc định 16) bằng đúng MRR chấm từng câu (batch 1: `-valid_batch 1` với NativE / SNAG) trên cùng checkpoint. Lệch thì báo, không tiếp tục.
 
 Không sửa lưới, thang, B hay seed trong notebook. Xong mỗi ô, báo lại cho chủ repo; bảng và phán quyết (luật đọc: `RESEARCH_PLAN.md` mục 3.2 điểm 5) do chủ repo chạy.
