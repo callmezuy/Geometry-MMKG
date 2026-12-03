@@ -1,0 +1,99 @@
+# Chia việc tune baseline trên Molab: 4 sandbox
+
+Lập 03/12/2026, cho code máy tune ở `main` từ commit `1173548` trở đi. Cách dùng notebook, thứ tự chế độ và luật: `CONTRIBUTING.md` mục 8. File này chỉ nói **sandbox nào chạy ô nào, và lúc nào**.
+
+Một **ô** là bộ ba (baseline, bộ dữ liệu, kịch bản), ví dụ (SNAG, FB15k-237-IMG, dmean). Có 19 ô:
+- NativE 7 ô: FB15k-237-IMG và MKG-Y có control, dmean; VRD-Trans có control, dmean, dstat.
+- SNAG 6 ô: ba bộ, mỗi bộ có control, dmean.
+- MoMoK 6 ô: ba bộ, mỗi bộ có control, dmean.
+
+## 1. Bốn sandbox
+
+| Sandbox | Tài khoản | Notebook |
+|---|---|---|
+| A1 | A (chủ repo) | `notebooks/momok.py` |
+| A2 | A | `notebooks/native.py` |
+| B1 | B (bạn cùng chạy) | `notebooks/snag.py` |
+| B2 | B | `notebooks/native.py`, sau đó `notebooks/snag.py` |
+
+Mỗi sandbox chỉ chạy **một máy tune một lúc**. Không chạy hai baseline song song trong cùng sandbox: hai tiến trình chia nhau một GPU nên không nhanh hơn (đã đo với NativE, P4.0).
+
+## 2. Ba luật để hai tài khoản không chạy trùng
+
+1. **Mỗi ô chỉ thuộc một sandbox.** Không bấm ▶ cho ô của sandbox khác, ở bất kỳ chế độ nào. Hai nơi cùng chạy một ô thì công bị tốn đôi, và cả hai cùng ghi đè lên một file trên HF.
+2. **Muốn lấy ô trong bể chung (mục 6) thì nhắn trước.** Nhắn cho người kia rồi điền tên sandbox vào bảng mục 6, sau đó mới bấm ▶. Ai nhắn trước thì được ô đó.
+3. **Sandbox bị khởi động lại thì chạy tiếp như sau.** Mở lại notebook, chọn đúng ô và chế độ cũ, bấm ▶.
+   - Các lần đã có kết quả trên HF được bỏ qua.
+   - MoMoK chạy tiếp từ trạng thái đã lưu trên HF.
+   - NativE / SNAG chạy lại lần đang dở từ đầu.
+   - Có thể chạy tiếp ở sandbox khác, miễn là sandbox cũ đã dừng hẳn.
+
+## 3. Chuẩn bị (mỗi sandbox làm một lần)
+
+- **Mở notebook.** Cell clone tự `git pull`, nên sandbox luôn có code mới nhất của `main`. **Mở lại notebook mỗi khi chủ repo báo "đã ghi B".**
+- **HF token có quyền write.**
+  - Tài khoản B dùng một token *fine-grained* do chủ repo tạo. Token này chỉ có quyền write vào hai repo `callmezuy/geometry-mmkg-results` và `callmezuy/momok-resume` (MoMoK cần repo thứ hai để lưu trạng thái chạy dở).
+  - Chủ repo gửi token riêng cho bạn cùng chạy.
+  - Không dùng token toàn quyền. Không dán token vào repo hay vào notebook đã lưu.
+
+## 4. Giai đoạn 0: khởi động (khoảng 1 ngày)
+
+Smoke của một baseline phải đạt (các điều kiện ở `CONTRIBUTING.md` mục 8, "Kiểm `smoke`") trước khi bất kỳ sandbox nào chạy baseline đó.
+
+| Sandbox | Việc, theo thứ tự | Giờ GPU (ước lượng) |
+|---|---|---|
+| A1 | MoMoK `smoke` (MKG-Y, control) → lần 7 MoMoK (VRD-Trans 1300 epoch, phần chạy lần ở `notebooks/momok.py`; bỏ qua nếu đã chạy) → sang giai đoạn 1 ngay, vì B của MoMoK FB15k-237-IMG và MKG-Y đã có | 5–6 |
+| A2 | NativE `smoke` (MKG-Y, control) → **báo B2** → `reuse-check` (FB15k-237-IMG, control + dmean) → sang giai đoạn 1 ngay, vì B = 500 đã có | dưới 1 |
+| B1 | SNAG `smoke` (MKG-Y, control) → **báo B2** → SNAG `author` MKG-Y (ô Epoch = 8000) → SNAG `author` FB15k-237-IMG (Epoch = 4000) | khoảng 9 |
+| B2 | chờ A2 báo smoke NativE đạt → NativE `author` MKG-Y + VRD-Trans (control, Epoch = 0) → chờ B1 báo smoke SNAG đạt → SNAG `author` VRD-Trans (Epoch = 8000) | khoảng 13 |
+
+**Số epoch cho SNAG `author`** theo luật ở `CONTRIBUTING.md` mục 8: 8000 nếu dưới 11 giờ, không thì mốc lớn nhất trong {500, 1000, 2000, 4000} còn dưới 11 giờ. Thời gian lấy từ P4.0; lần chấm valid tính theo mức chưa chấm theo lô, nên thực tế còn nhanh hơn.
+- **FB15k-237-IMG:**
+  - 8000 epoch × 7 giây ≈ 15,6 giờ, quá 11 giờ.
+  - 4000 epoch × 7 giây + 40 lần valid × 59 giây ≈ 8,4 giờ, nên chọn **4000**.
+- **VRD-Trans:** 8000 × 2,3 giây + 80 lần valid × 186 giây ≈ 9,2 giờ, nên chọn **8000**.
+- **MKG-Y:** lần đo trọn chỉ mất 0,33 giờ, nên chọn **8000**.
+
+**Ghi B.** Mỗi khi một lần `author` xong (hoặc lần 7 MoMoK xong), báo chủ repo.
+- Chủ repo tính B theo luật P4.0 rồi ghi vào `BUDGETS` và P4.0 trong cùng một commit, sau đó push.
+- Sandbox nào chạy `base` của cặp (baseline, bộ dữ liệu) đó thì mở lại notebook trước khi bấm.
+- Nếu bấm `base` khi cặp chưa có B, máy báo `no epoch budget ...: run mode author first` và không chạy gì.
+
+Sáu cặp chờ B:
+- NativE: MKG-Y, VRD-Trans.
+- SNAG: FB15k-237-IMG, MKG-Y, VRD-Trans.
+- MoMoK: VRD-Trans (chờ lần 7).
+
+## 5. Giai đoạn 1: tune và chạy chính thức
+
+Mỗi sandbox chạy hết các ô của mình theo đúng thứ tự `base` → `edge` → `converge` → `test` → `formal`.
+- Một lần bấm có thể gồm nhiều ô: chọn nhiều bộ dữ liệu × nhiều kịch bản.
+- Chỉ sang chế độ sau khi `progress.txt` có dòng `ALLDONE`.
+- Gặp `STOPPED` hoặc `FAIL` thì báo chủ repo, không bấm tiếp.
+- `formal` (seed 43, 44) chỉ có ở FB15k-237-IMG và VRD-Trans. Ô MKG-Y dừng ở `test`.
+- Xong mỗi ô (có `cell.json`, và xong `formal` nếu ô có bước này) thì báo chủ repo.
+
+| Sandbox | Ô cố định (theo thứ tự) | Bắt đầu | Giờ GPU (ước lượng) |
+|---|---|---|---|
+| A1 | MoMoK FB15k-237-IMG + MKG-Y × control, dmean (bấm chung) → MoMoK VRD-Trans control | sau lần 7; ô VRD-Trans sau khi có B | 95–135 |
+| A2 | NativE FB15k-237-IMG × control, dmean → NativE MKG-Y × control, dmean | sau `reuse-check`; MKG-Y sau khi có B | 80–110 |
+| B1 | SNAG MKG-Y × control, dmean → SNAG FB15k-237-IMG × control, dmean | sau khi có B | 85–165 |
+| B2 | NativE VRD-Trans × control, dmean, dstat | sau khi có B | 50–100 |
+
+## 6. Bể chung
+
+Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo luật 2. Thường B2 và A2 xong trước.
+
+| Ô | Giờ GPU (ước lượng) | Sandbox nhận |
+|---|---|---|
+| SNAG VRD-Trans control | 25–90 | |
+| SNAG VRD-Trans dmean | 25–90 | |
+| MoMoK VRD-Trans dmean | 45–85 | |
+
+## 7. Ước lượng tổng
+
+- Các con số trên rất thô: thời gian mỗi lần chạy (P4.0) nhân với khoảng 8 lần mỗi ô, cộng 2 lần `formal`.
+- Hai khoảng rộng nhất là SNAG (chưa biết dừng sớm ở epoch nào) và MoMoK VRD-Trans (B là 1000 hay 2000, chờ lần 7).
+- Tổng khoảng **400–750 giờ GPU**, tức 100–190 giờ mỗi sandbox. Nếu chạy liên tục thì mất 4–8 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2 tuần.
+- Bảng giờ ở P4.0 (345–545 giờ) thấp hơn, chủ yếu do phần SNAG FB15k-237-IMG (7 giây/epoch).
+- Khi có đủ B và vài lần chạy thật, chủ repo tính lại bằng `--dry-run` rồi chia lại bể chung nếu cần.
