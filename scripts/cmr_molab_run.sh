@@ -22,6 +22,9 @@ OUT=$RUNS/eval
 DATA=/marimo/data/$DS
 PY=$(which python)
 export HF_HUB_DISABLE_XET=1
+# stdout to a file is block-buffered: without this, the lines printed since the last flush (valid metrics) are lost
+# when the sandbox is killed, while tqdm (stderr) survives.
+export PYTHONUNBUFFERED=1
 step() { echo "START $1 $(date +%T)" >> $LOG/progress.txt; }
 done_() { echo "END $1 rc=$2 $(date +%T)" >> $LOG/progress.txt; }
 fail() { echo "ALLDONE failed at $1 $(date +%T)" >> $LOG/progress.txt; exit 1; }

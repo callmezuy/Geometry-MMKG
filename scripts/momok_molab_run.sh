@@ -12,12 +12,17 @@
 #   4. MKG-Y v0 Control (our features), the same
 #   5. as 4 with 4000 epochs: MKG-Y was still rising at epoch 2000 (epoch budget, P4.0)
 #   6. Spatial-VRD-Trans v0 Control, the README MKG-Y config, seed 42: the author-config run for its epoch budget
+#   7. as 6, epochs 1-1300 again: run 6 lost its valid lines of epochs 100-1200 (stdout buffered, sandbox killed
+#      before the resume), so the epoch budget rule (first epoch within 0.002 of the best) is applied to this run
 RUNS=/marimo/runs/momok
 LOG=$RUNS
 M=/marimo/baselines/MoMoK
 R=${REPO_ROOT:-/marimo/Geometry-MMKG}
 PY=$(which python)
 export HF_HUB_DISABLE_XET=1
+# stdout to a file is block-buffered: without this, the lines printed since the last flush (valid metrics) are lost
+# when the sandbox is killed, while tqdm (stderr) survives.
+export PYTHONUNBUFFERED=1
 mkdir -p $RUNS
 step() { echo "START $1 $(date +%T)" >> $LOG/progress.txt; }
 done_() { echo "END $1 rc=$2 $(date +%T)" >> $LOG/progress.txt; }
@@ -67,6 +72,8 @@ QUEUE=(
   # longer run extends the same trajectory); VRD-Trans has no author-config run yet
   "MKG-Y_control_author-config_seed42_ep4000|FB15K-237-branch-mkg-Y-v0|${AUTHOR/--epochs 2000/--epochs 4000} --select_on valid --seed 42|/marimo/data/MKG-Y"
   "Spatial-VRD-Trans_control_author-config_seed42|FB15K-237-branch-Spatial-VRD-Trans-v0|$AUTHOR --select_on valid --seed 42|/marimo/data/Spatial-VRD-Trans"
+  # run 6 lost the valid lines before epoch 1300 (P3.6, 03/12/2026): the same run up to its best epoch, for the curve
+  "Spatial-VRD-Trans_control_author-config_seed42_ep1300|FB15K-237-branch-Spatial-VRD-Trans-v0|${AUTHOR/--epochs 2000/--epochs 1300} --select_on valid --seed 42|/marimo/data/Spatial-VRD-Trans"
 )
 
 cd $M
