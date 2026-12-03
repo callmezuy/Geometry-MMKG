@@ -55,7 +55,7 @@
 - `Tester._filtered_rank` delegates to `ValidSelector.filtered_rank`; `Tester._write_ranks` returns `abs(mrr_cpp - mrr_py)` and prints `RANK MISMATCH` when it exceeds `1e-4`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_valid_selector.py` (keep `test_valid_selector`):
-  - `test_half_rank`: score `[0.5, 0.2, 0.5, 0.5, 0.9]`, true 0, true_set `{0, 3}` → `2.0` (1 lower + ½·1 equal, entity 3 filtered).
+  - `test_half_rank`: score `[0.5, 0.2, 0.5, 0.5, 0.9]`, true 0, true_set `{0, 3}` → `2.5` (1 + 1 lower + ½·1 equal, entity 3 filtered).
   - `test_batched_equals_per_query`: `ToyKGE` with integer-valued embeddings (forces ties); `evaluate` with `batch=1` and `batch=7` give equal metric dicts and equal internal ranks (expose via a `_ranks(model)` helper used by `evaluate`).
   - `test_record_epochs_are_completed`: two `step` calls at epochs 49 and 99 → `record()["history"]` epochs `[50, 100]`, `best_epoch` ∈ {50, 100}.
   - `test_save_load_learnable`: `save_best` then `load_learnable` into a fresh `ToyKGE` → `predict` equal; frozen table not in the file; unknown key → `RuntimeError`.
