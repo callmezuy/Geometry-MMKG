@@ -1,0 +1,329 @@
+"""
+Queue runner of NativE / SNAG / MoMoK on Molab (scripts/baseline_molab_run.py): fake HF api and fake execute, no
+network, no training. Run from Code/:  python tests/test_baseline_runner.py
+"""
+import json
+import os
+import sys
+import tempfile
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import baseline_molab_run as mr  # noqa: E402
+import baseline_runs as br  # noqa: E402
+import baseline_tune as bt  # noqa: E402
+
+DS = "FB15k-237-IMG"
+
+
+class FakeApi:
+    def __init__(self, files=()):
+        self.files = set(files)
+        self.content = {}
+        self.calls = []
+
+    def list_repo_files(self, repo_id, repo_type=None):
+        return sorted(self.files)
+
+    def upload_file(self, path_or_fileobj, path_in_repo, repo_id, repo_type, commit_message=None):
+        if isinstance(path_or_fileobj, (bytes, bytearray)):
+            data = bytes(path_or_fileobj)
+        else:
+            with open(path_or_fileobj, "rb") as f:
+                data = f.read()
+        self.calls.append(("upload", path_in_repo))
+        self.content[path_in_repo] = data
+        self.files.add(path_in_repo)
+
+    def upload_folder(self, **kw):
+        self.calls.append(("upload_folder", kw.get("path_in_repo")))
+
+    def delete_file(self, path_in_repo, repo_id, repo_type=None):
+        self.calls.append(("delete", path_in_repo))
+        self.files.discard(path_in_repo)
+
+    def dataset_info(self, repo_id, files_metadata=False):
+        sib = [SimpleNamespace(rfilename=f, lfs=SimpleNamespace(sha256="sha:" + f) if "ckpt_" in f else None)
+               for f in sorted(self.files)]
+        return SimpleNamespace(siblings=sib)
+
+    def list_lfs_files(self, repo_id, repo_type=None):
+        return [SimpleNamespace(file_oid="sha:" + f, filename=f) for f in self._ever if "ckpt_" in f]
+
+    def permanently_delete_lfs_files(self, repo_id, files, repo_type=None, rewrite_history=False):
+        self.calls.append(("purge", sorted(f.filename for f in files)))
+
+    def hf_hub_download(self, repo_id, filename, repo_type=None, local_dir=None):
+        p = os.path.join(local_dir, filename)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(self.content.get(filename, b"{}"))
+        return p
+
+    def uploads(self):
+        return [p for k, p in self.calls if k == "upload"]
+
+
+def fake_execute(rcs, log=None):
+    """rcs: exit codes in order of calls. A run that exits 0 writes the files its kind produces."""
+    calls = []
+
+    def execute(argv, cwd, log_path):
+        i = len(calls)
+        calls.append(argv)
+        rc = rcs[i] if i < len(rcs) else 0
+        if log is not None:
+            log.append((argv, cwd, log_path))
+        d = os.path.dirname(log_path)
+        open(log_path, "w").write("training log\n")
+        if rc == 0:
+            for i, a in enumerate(argv):
+                flag = next((f for f in ("record", "best_ckpt", "rank_file") if a in (f"-{f}", f"--{f}")), None)
+                if flag:
+                    path = argv[i + 1]
+                elif a.split("=")[0] in ("-record", "-best_ckpt", "-rank_file"):
+                    flag, path = a.split("=")[0][1:], a.split("=", 1)[1]
+                else:
+                    continue
+                with open(path, "w") as f:
+                    f.write(json.dumps({"every": 50, "history": [[50, 0.3]], "best_epoch": 400,
+                                        "best_valid_mrr": 0.3, "stopped_early": False, "epochs": 500,
+                                        "seconds": 100.0, "tested": False, "args": {}}) if flag == "record" else "x")
+        del d
+        return rc
+    return execute
+
+
+def _specs(kind="tune"):
+    B = bt.BUDGETS[("native", DS)]
+    return [br.RunSpec("native", DS, "control", lr, 4, B, 42, kind) for lr in (3e-5, 1e-4, 3e-4)]
+
+
+def _queue(specs, api, rcs, log=None, **kw):
+    runs = tempfile.mkdtemp()
+    res = mr.run_queue(specs, api, fake_execute(rcs, log), runs_dir=runs, repo_root="/nonexistent", **kw)
+    return res, runs
+
+
+def test_exit0_uploads_everything_record_last():
+    api = FakeApi()
+    log = []
+    spec = _specs()[0]
+    res, runs = _queue([spec], api, [0], log)
+    d = br.hf_dir(spec)
+    st = br.stem(spec)
+    ups = api.uploads()
+    assert ups[-1] == f"{d}/record_{st}.json", ups
+    assert f"{d}/ckpt_{st}.pt" in ups and f"{d}/train_{st}.log" in ups
+    assert not any("ranks_" in u for u in ups)   # a tune run never produces a rank file upload
+    rec = json.loads(api.content[f"{d}/record_{st}.json"])
+    assert rec["config_tag"] == "lr3e-05-m4" and rec["lr"] == 3e-05 and rec["axis2"] == 4
+    assert rec["baseline"] == "native" and rec["dataset"] == DS and rec["scenario"] == "control"
+    assert rec["kind"] == "tune" and rec["seed"] == 42
+    assert rec["command"] == " ".join(log[0][0]) and rec["commit"] == "unknown"
+    assert res[0]["status"] == "done"
+    assert log[0][0][:2] == ["python", "run_adv_wgan_gp.py"] and log[0][1].endswith(os.path.join("baselines", "NativE")) \
+        or "NativE" in log[0][1]
+
+
+def test_exit1_uploads_nothing_and_continues():
+    api = FakeApi()
+    specs = _specs()
+    res, runs = _queue(specs, api, [1, 0, 0])
+    assert [r["status"] for r in res] == ["failed", "done", "done"]
+    bad = br.hf_dir(specs[0])
+    assert not any(u.startswith(bad + "/") for u in api.uploads())
+    assert any(u.startswith(br.hf_dir(specs[1]) + "/") for u in api.uploads())
+
+
+def test_exit4_stops_queue():
+    api = FakeApi()
+    res, runs = _queue(_specs(), api, [0, 4, 0])
+    assert [r["status"] for r in res] == ["done", "stopped"]
+    assert len(res) == 2 and not any(u.startswith(br.hf_dir(_specs()[1]) + "/") for u in api.uploads())
+    prog = open(os.path.join(runs, "progress.txt")).read()
+    assert "rank mismatch" in prog and "exit 4" in prog
+
+
+def test_done_remote_is_skipped():
+    specs = _specs()
+    api = FakeApi([f"{br.hf_dir(specs[0])}/record_{br.stem(specs[0])}.json"])
+    log = []
+    res, runs = _queue(specs, api, [0, 0], log)
+    assert len(log) == 2 and [r["stem"] for r in res] == [br.stem(s) for s in specs[1:]]
+
+
+def test_missing_output_is_not_done():
+    api = FakeApi()
+    runs = tempfile.mkdtemp()
+
+    def empty(argv, cwd, log_path):
+        open(log_path, "w").write("x")
+        return 0
+    res = mr.run_queue(_specs()[:1], api, empty, runs_dir=runs, repo_root="/nonexistent")
+    assert res[0]["status"] == "failed" and api.uploads() == []
+
+
+def test_test_run_downloads_checkpoint_uploads_ranks_last():
+    tune = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 42, "tune")
+    test = br.RunSpec("native", DS, "control", 1e-4, 4, 500, 42, "test")
+    ck = f"{br.hf_dir(tune)}/ckpt_{br.stem(tune)}.pt"
+    api = FakeApi([ck])
+    api.content[ck] = b"weights"
+    log = []
+    res, runs = _queue([test], api, [0], log)
+    assert res[0]["status"] == "done"
+    argv = log[0][0]
+    assert any(a.startswith("-test_only=") and a.endswith(f"ckpt_{br.stem(test)}.pt") for a in argv)
+    assert api.uploads()[-1] == f"{br.hf_dir(test)}/ranks_{br.stem(test)}.csv"
+    assert br.hf_dir(test).startswith("native-e3/")
+
+
+def test_writes_only_allowed_prefixes():
+    api = FakeApi()
+    for bad in ("native/x.json", "momok/FB/a", "geometry-x/a", "feature-transe-a/b", "native-tuned/x"):
+        try:
+            mr.upload(api, "/dev/null", bad, "m")
+        except AssertionError:
+            continue
+        raise AssertionError(f"{bad} was accepted")
+    try:
+        mr.remove(api, "snag/x")
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("delete outside allowed prefixes")
+    assert api.calls == []
+    mr.upload(api, os.devnull, "snag-smoke/a.json", "m")
+
+
+def _ck(api, tag, ever):
+    for n in (f"ckpt_native_{DS}_control_{tag}_seed42.pt", f"record_native_{DS}_control_{tag}_seed42.json"):
+        p = f"native-tune/{DS}/control/{tag}/{n}"
+        api.files.add(p)
+        ever.append(p)
+
+
+def test_prune_cell_only_non_chosen_ckpts_of_that_cell():
+    api = FakeApi()
+    ever = []
+    for tag in ("lr1e-04-m4", "lr3e-05-m4", "lr3e-04-m8"):
+        _ck(api, tag, ever)
+    other = f"native-tune/{DS}/dmean/lr1e-04-m4/ckpt_x.pt"
+    other2 = f"native-tune/MKG-Y/control/lr3e-05-m4/ckpt_y.pt"
+    e3 = f"native-e3/{DS}/control/ranks_a.csv"
+    api.files.update([other, other2, e3])
+    ever += [other, other2]
+    api._ever = ever
+    mr.prune_cell(api, "native", DS, "control", "lr1e-04-m4")
+    deleted = sorted(p for k, p in api.calls if k == "delete")
+    assert deleted == [f"native-tune/{DS}/control/lr3e-04-m8/ckpt_native_{DS}_control_lr3e-04-m8_seed42.pt",
+                       f"native-tune/{DS}/control/lr3e-05-m4/ckpt_native_{DS}_control_lr3e-05-m4_seed42.pt"], deleted
+    assert {other, other2, e3} <= api.files
+    assert f"native-tune/{DS}/control/lr1e-04-m4/ckpt_native_{DS}_control_lr1e-04-m4_seed42.pt" in api.files
+    assert any(p.endswith("record_native_%s_control_lr3e-05-m4_seed42.json" % DS) for p in api.files)
+    purge = [p for k, p in api.calls if k == "purge"]
+    assert len(purge) == 1 and len(purge[0]) == 2 and all("lr1e-04-m4" not in f for f in purge[0])
+
+
+def _rec(lr, a2, epochs, best_epoch, mrr, tag, seed=42, **kw):
+    r = {"baseline": "native", "dataset": DS, "scenario": "control", "lr": lr, "axis2": a2, "epochs": epochs,
+         "best_epoch": best_epoch, "best_valid_mrr": mrr, "stopped_early": False, "seed": seed, "config_tag": tag,
+         "kind": "tune", "seconds": 1000.0}
+    r.update(kw)
+    return r
+
+
+def test_finalize_cell_writes_cell_json_and_prunes():
+    api = FakeApi()
+    ever = []
+    for tag in ("lr1e-04-m4", "lr3e-05-m4"):
+        _ck(api, tag, ever)
+    api._ever = ever
+    recs = [_rec(1e-4, 4, 500, 400, 0.30, "lr1e-04-m4"), _rec(3e-5, 4, 500, 400, 0.28, "lr3e-05-m4")]
+    cell = mr.finalize_cell(api, "native", DS, "control", recs)
+    assert cell["config_tag"] == "lr1e-04-m4" and cell["epochs"] == 500 and cell["budget"] == 500
+    assert cell["tune_runs"] == ["lr1e-04-m4", "lr3e-05-m4"]
+    path = f"native-e3/{DS}/control/cell.json"
+    assert json.loads(api.content[path])["config_tag"] == "lr1e-04-m4"
+    assert [p for k, p in api.calls if k == "delete"] == [
+        f"native-tune/{DS}/control/lr3e-05-m4/ckpt_native_{DS}_control_lr3e-05-m4_seed42.pt"]
+
+
+def test_finalize_cell_reused_choice_keeps_author_checkpoint():
+    api = FakeApi()
+    ever = []
+    for tag in ("lr0.0001-m4-ep1000", "lr3e-05-m4"):
+        _ck(api, tag, ever)
+    api._ever = ever
+    recs = [_rec(1e-4, 4, 1000, 300, 0.31, "lr0.0001-m4-ep1000", kind="author", reused=True,
+                 test_ranks="native-e3/x.csv"), _rec(3e-5, 4, 500, 400, 0.28, "lr3e-05-m4")]
+    cell = mr.finalize_cell(api, "native", DS, "control", recs)
+    assert cell["config_tag"] == "lr0.0001-m4-ep1000" and cell["reused"] is True
+    assert f"native-e3/{DS}/control/cell.json" in api.files
+    deleted = [p for k, p in api.calls if k == "delete"]
+    assert all("lr3e-05-m4" in p and p.startswith("native-tune/") for p in deleted) and len(deleted) == 1
+
+
+def test_dry_run_estimates_warns_and_runs_nothing():
+    spec = br.RunSpec("snag", "MKG-Y", "control", 1e-4, 12, 8000, 42, "author")
+    other = br.RunSpec("snag", "MKG-Y", "dmean", 1e-4, 12, 500, 42, "tune")
+    recs = [{"baseline": "snag", "dataset": "MKG-Y", "epochs": 8000, "seconds": 7.6 * 8000}]
+    out = []
+    n = mr.dry_run([spec, other], recs, set(), runs_dir="/runs", out=out.append)
+    text = "\n".join(out)
+    assert n == 2
+    assert "run_mmkgc.py" in text and "-dataset=MKG-Y-v0 " in text
+    assert text.count("WARN > 11 h") == 1 and "16.9 h" in text   # only the 8000-epoch run
+    out2 = []
+    mr.dry_run([spec], [], set(), runs_dir="/runs", out=out2.append)
+    assert "unknown" in "\n".join(out2) and "WARN" not in "\n".join(out2)
+
+
+def test_dry_run_skips_done_specs():
+    spec = _specs()[0]
+    done = {f"{br.hf_dir(spec)}/record_{br.stem(spec)}.json"}
+    out = []
+    assert mr.dry_run([spec], [], done, runs_dir="/runs", out=out.append) == 0
+
+
+def test_commit_unknown_when_git_fails():
+    assert mr.commit_of("/nonexistent/dir") == "unknown"
+
+
+def test_momok_resume_hooks_order():
+    events = []
+
+    class Res:
+        def status(self, run):
+            events.append("status")
+            return "resume"
+
+        def restore(self, run, d):
+            events.append("restore")
+
+        def start(self, run, d):
+            events.append("start")
+
+        def stop(self):
+            events.append("stop")
+
+        def finished(self, run, d):
+            events.append("finished")
+
+    spec = br.RunSpec("momok", DS, "control", 5e-4, 1e-4, 1000, 42, "tune")
+    api = FakeApi()
+    log = []
+    res, runs = _queue([spec], api, [0], log, resume=Res())
+    assert events == ["status", "restore", "start", "stop", "finished"], events
+    assert "--resume" in log[0][0] and log[0][0][log[0][0].index("--resume") + 1].endswith("resume.pt")
+
+
+if __name__ == "__main__":
+    n = 0
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
+            n += 1
+            print("ok", name)
+    print(f"{n} tests passed")
