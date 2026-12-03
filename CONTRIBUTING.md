@@ -149,3 +149,24 @@ Hai thư mục này tách khỏi kết quả của mô hình chính (`geometry-*
 - Không xoá hay đổi tên file trên repo HF.
 
 Xong mỗi bộ, báo lại cho chủ repo. Bảng và phán quyết (luật đọc ở mục 6 của spec) do chủ repo chạy.
+
+## 8. Baseline tune trên Molab (NativE, SNAG, MoMoK)
+
+Máy tune của ba baseline (thiết kế: `docs/superpowers/specs/2026-12-03-baseline-tune-design.md`; luật và ngân sách: `RESEARCH_PLAN.md` P3.3, P3.6, P4.0). Mỗi baseline có notebook riêng trên Molab: `notebooks/native.py`, `notebooks/snag.py`, `notebooks/momok.py` (mục Tune). Các notebook chạy `scripts/baseline_molab_run.py <native|snag|momok> --datasets ... --scenarios ... --mode <chế độ>` ở nền, nên không chạy dài trong cell. Kết quả chỉ ghi vào `<baseline>-tune/`, `<baseline>-e3/`, `<baseline>-smoke/` trên repo HF `callmezuy/geometry-mmkg-results`. Bị ngắt thì chạy lại đúng lệnh đó: lần chạy đã có kết quả trên HF được bỏ qua.
+
+Thứ tự chế độ (mỗi bước xong rồi mới sang bước sau):
+
+1. `smoke`: kiểm máy trên MKG-Y Control, cho từng baseline.
+2. `reuse-check` (chỉ NativE, FB15k-237-IMG Control và +D mean): tính lại hạng nửa của hai lần chạy cũ; không có bằng điểm thì tái dùng, có thì chạy lại điểm config gốc.
+3. `author`: các lần config gốc còn thiếu (NativE MKG-Y và VRD-Trans; SNAG cả ba bộ; MoMoK VRD-Trans là lần 7, đang chạy riêng).
+4. **Ghi B**: B của cặp (baseline, bộ) vào `BUDGETS` trong `scripts/baseline_tune.py` **và** vào RESEARCH_PLAN P4.0, **trong cùng một commit, trước mọi lần chạy `base` của cặp đó**.
+5. `base` (lưới gốc) → `edge` (mở rộng biên) → `converge` (chạy lại với 2B nếu epoch tốt nhất nằm trong 10% cuối) → `test` (chấm test một lần cho cấu hình được chọn, seed 42) → `formal` (seed 43, 44 trên FB15k-237-IMG và VRD-Trans).
+
+**SNAG `author`:** chạy `--dry-run` trước, với giây/epoch của lần `smoke`. `--epochs` = 8000 nếu ước lượng dưới 11 giờ, không thì giá trị lớn nhất trong {500, 1000, 2000, 4000, 8000} vừa dưới 11 giờ. Lần chạy nào ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
+
+**Kiểm `smoke` (từng baseline):**
+- Trong `<baseline>-smoke/` có đủ bản ghi JSON, checkpoint và file rank.
+- Log có dòng `Rank check` và không có `mismatch` (rank C++ và rank Python lệch quá 1e-4 MRR thì script thoát với mã 4 và hàng đợi dừng; không tự nới ngưỡng).
+- MRR valid chấm theo lô (mặc định 16) bằng đúng MRR chấm từng câu (batch 1: `-valid_batch 1` với NativE / SNAG) trên cùng checkpoint. Lệch thì báo, không tiếp tục.
+
+Không sửa lưới, thang, B hay seed trong notebook. Xong mỗi ô, báo lại cho chủ repo; bảng và phán quyết (luật đọc: `RESEARCH_PLAN.md` mục 3.2 điểm 5) do chủ repo chạy.

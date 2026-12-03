@@ -100,6 +100,16 @@ Kết quả kỳ vọng: Δdepth ≈ 0 ở hàng MMKG và Δdepth > 0 ở hàng 
    - **Vector depth khi đã có 9 số (`depth` − `depth_stats_only`):** hai bộ đều "có" → bài ghi vector depth giúp Feature-TransE; vế
      "vector depth không giúp" của C3 không mở rộng sang họ này. Còn lại → vế đó không bị bác bỏ.
    - **NativE +Dstat** (khi chạy): cùng luật cho cặp `dstat` − `control`, chỉ trên Spatial-VRD-Trans, nên một bộ "có" là đủ cho nhánh "có".
+5. **Luật đọc +D mean − Control của baseline (đặt trước mọi lần tune, người dùng duyệt 03/12/2026; thiết kế mục 6):** phán quyết từng
+   cặp trên từng bộ theo cùng luật E3 (`e3_summary.verdict`). Tính trên MMKG, cho từng baseline riêng, trên FB15k-237-IMG (3 seed)
+   và MKG-Y (1 seed):
+   - Có bộ "có" (dương) → depth giúp baseline đó trên bộ ấy; C2 viết lại cho đúng phạm vi, báo nguyên trạng.
+   - Không bộ nào "có" (dương) và không bộ nào "chưa rõ" (mỗi bộ "bằng" hoặc "có (âm)") → C2 có thêm họ mô hình này; bộ "có (âm)"
+     ghi riêng (depth làm baseline kém đi).
+   - Còn lại (có bộ "chưa rõ", không bộ nào "có" dương) → không bác bỏ C2, báo nguyên trạng.
+   - Trên Spatial-VRD-Trans: +D mean − Control chỉ báo (C3 nói vector depth không giúp; lấy trung bình RGB với depth có thể làm
+     loãng, ghi giới hạn như điểm 1). NativE +Dstat − Control: luật ở điểm 4. So sánh giữa các baseline, hay giữa baseline với
+     GeometryMMKG, chỉ báo, không phán quyết. Script: `scripts/baseline_tune_summary.py` (bảng tune), `scripts/e5_summary.py` (luật này).
 
 **Mức 2 (chỉ làm nếu còn GPU; 1 seed):** AdaMF-MAT (COLING 2024; sinh vector đối kháng cho modality thiếu), IKRL và TBKGC (đã có sẵn trong `baselines/NativE/mmkgc/module/model/`), BLP-TransE (mốc chỉ dùng text cho FB15K-237-ind). MyGO lên mức 2 nếu code tách token đã được phát hành.
 
@@ -752,16 +762,17 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
 | 0 | **Kiến trúc baseline giữ nguyên code gốc**; mọi thay đổi ngoài kiến trúc có diff trong phụ lục | [x] NativE, SNAG (P3.0d); [ ] MoMoK, CMR khi thêm vào |
 | 1 | Chạy lại được số của paper gốc trên dataset gốc bằng script gốc (sai lệch khoảng ±1 MRR), với `-select_on original`. Mục đích: chứng minh code đã sửa (rank_file, ValidSelector) vẫn giống code gốc khi tắt các phần thêm | [x] NativE trên DB15K (−0,84), SNAG trên MKG-Y (−0,48) (P3.0b, 19/11/2026); MoMoK trên MKG-Y (−0,08), CMR trên FB15K-237-ind (−0,3) (P3.6, P3.7, 26/11/2026) |
 | 2 | **Mọi model chọn checkpoint theo valid MRR, chỉ đụng tới test một lần** | [x] code (P3.0a) |
-| 3 | Cùng giao thức đánh giá (filtered, head+tail, không ràng buộc type, luật bằng điểm: xem ghi chú dưới bảng) | [x] P1; [ ] luật bằng điểm thống nhất (dưới bảng) |
+| 3 | Cùng giao thức đánh giá (filtered, head+tail, không ràng buộc type, luật bằng điểm: xem ghi chú dưới bảng) | [x] P1; [ ] luật bằng điểm thống nhất (dưới bảng; code NativE / SNAG xong 03/12/2026, chưa chạy trên Molab) |
 | 4 | Cùng feature (`ent_*_emb.pt`, 768 chiều) cho mọi model; ghi rõ là không dùng feature gốc của baseline | [x] dữ liệu; [ ] ghi trong bài |
-| 5 | Tuning siêu tham số với **cùng ngân sách** trên valid cho mọi model, kể cả GeometryMMKG; xuất phát từ config gốc của tác giả | [ ] |
-| 6 | 3 seed cho các ô chính, báo mean ± std; Δ kèm khoảng tin cậy bootstrap | [ ] |
+| 5 | Tuning siêu tham số với **cùng ngân sách** trên valid cho mọi model, kể cả GeometryMMKG; xuất phát từ config gốc của tác giả | [ ] code máy tune NativE / SNAG / MoMoK xong 03/12/2026 (P3.3, P3.6; luật ngân sách epoch B và B đã biết ở P4.0), chưa chạy trên Molab; chưa có ô nào tune xong |
+| 6 | 3 seed cho các ô chính, báo mean ± std; Δ kèm khoảng tin cậy bootstrap | [ ] chạy chính thức seed 43, 44 của baseline nằm sau bước tune (P4.0); script tổng hợp `scripts/baseline_tune_summary.py` và `scripts/e5_summary.py` xong 03/12/2026, chưa có số |
 | 7 | Đặt tên phân biệt: `NativE` (gốc) / `NativE+D(mean)` / `NativE+Dstat` (depth đưa vào ô ảnh ở tầng dữ liệu); tương tự cho SNAG, MoMoK. `+D(concat)` bỏ từ 28/11/2026 (mục 3.2), chỉ còn ở các lần đã chạy. Feature-TransE có bốn tên: `Feature-TransE` (`no_depth`) / `+D` (vector depth, không 9 số) / `+D+Dstat` (vector depth và 9 số) / `+Dstat` (`depth_stats_only`); không gọi `depth` là `fixed`. Trên MMKG (FB15k-237-IMG, MKG-Y, FB15K-237-ind) `depth` = [text; RGB; depth] không có 9 số, tức `+D`. Trên MMSG `depth` = `+D+Dstat`, ô `+D` để trống; bảng MMSG xếp 2 × 2 theo đầu vào (hàng: có / không vector depth; cột: có / không 9 số), kèm chú thích: Feature-TransE nối đặc trưng rồi đưa qua MLP, không có bước gộp; ô +D+Dstat nhận cùng đầu vào với `fixed` nhưng không cùng cơ chế | [ ] |
 
 **Luật bằng điểm (27/11/2026).** Rank = 1 + số ứng viên điểm cao hơn + ½ số ứng viên bằng điểm (đáp án không tính; các đáp án đúng khác đã lọc ra). Đây là rank kỳ vọng khi xếp ngẫu nhiên các ứng viên bằng điểm ("realistic rank", Berrendorf và cs. 2020; Sun và cs., ACL 2020 chỉ ra luật chỉ đếm ứng viên cao hơn làm phồng số của mô hình cho nhiều điểm bằng nhau). Với điểm liên tục thì gần như không có bằng điểm, và luật này cho đúng số của luật cũ (1 + số cao hơn).
 - Lý do đổi: CMR + kNN trên Spatial-VRD chọn λ = 1, tức điểm chỉ còn từ bộ nhớ kNN. Mỗi câu hỏi chỉ khoảng 32 thực thể có điểm khác 0, hơn 93 nghìn thực thể còn lại bằng 0. Luật cũ xếp đáp án ngoài nhóm kNN ở khoảng hạng 30 thay vì khoảng 47 nghìn (rank lớn nhất trong file test là 33, MR 23,1), làm MRR test phồng lên 0,194 so với 0,158 theo thứ tự sắp xếp của chính code CMR (P3.7).
 - Đã áp dụng: CMR (`gm_rank` trong `baselines/patches/CMR.diff`; λ cũng chọn trên valid theo luật này), MoMoK (`get_protocol_metrics`; điểm sigmoid float32 bão hoà đúng 1,0 khi logit lớn hơn khoảng 17), `scripts/compute_metrics.py` (đọc rank lẻ x,5).
-- **Chưa áp dụng:** GeometryMMKG (`core/models/evaluation.py`, phiên E1/E2), NativE / SNAG (`Tester.py`, `ValidSelector.py`), MKGformer (`scripts/patch_mkgformer.py`) vẫn chỉ đếm ứng viên cao hơn. Điểm của chúng là khoảng cách hoặc tích vô hướng liên tục, nên chênh lệch dự kiến bằng 0. Việc còn lại: chuyển sang cùng luật, hoặc đếm số bằng điểm trong một lần chạy của mỗi mô hình và ghi là 0 (hoặc không đáng kể) trước khi đưa số vào bài.
+- **Đã áp dụng trong code, chưa chạy trên Molab (03/12/2026):** NativE / SNAG (`ValidSelector.filtered_rank`, `Tester.py`; rank test tính bằng bộ chấm Python nửa hạng, rank C++ giữ làm số đối chiếu: lệch quá 1e-4 MRR thì script thoát với mã 4).
+- **Chưa áp dụng:** GeometryMMKG (`core/models/evaluation.py`, phiên E1/E2), MKGformer (`scripts/patch_mkgformer.py`) vẫn chỉ đếm ứng viên cao hơn. Điểm của chúng là khoảng cách hoặc tích vô hướng liên tục, nên chênh lệch dự kiến bằng 0. Việc còn lại: chuyển sang cùng luật, hoặc đếm số bằng điểm trong một lần chạy của mỗi mô hình và ghi là 0 (hoặc không đáng kể) trước khi đưa số vào bài.
 
 - [x] **P3.0a Chọn checkpoint theo valid.** SNAG gốc (`Trainer.run`) cứ mỗi 100 epoch chạy Tester trên **test**, giữ weights có MRR test cao nhất và early-stop theo MRR test (rò rỉ test); NativE `WCGTrainerKuai16KGP` cũng in metric test trong lúc train.
   - `mmkgc/config/ValidSelector.py` (giống hệt nhau trong NativE và SNAG): đánh giá valid bằng Python (filtered, head+tail, luật bằng điểm chặt), giữ weights tốt nhất trong RAM (chỉ tham số học được), tùy chọn early-stop và tập con có seed.
@@ -834,6 +845,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       Feature-TransE" có thể xảy ra ở bộ này (cần "có" cả hai bộ mới viết).
 - [ ] **P3.3** SNAG: notebook trên dữ liệu v0 (dùng `prepare_snag_data.py`), chạy nguyên bản trên mọi ô trừ Spatial-VG.
   - Kiểm lại (22/11/2026): embedding ID `nn.Embedding(N, 2·dim)`; số chiều ảnh và text lấy từ tensor (`-use_pool 0` cho tên không chứa "MKG"); bảng đặc trưng đóng băng. Tham số (dim 128, 1 lớp Mformer; dựng trên CPU): FB15k-237-IMG 27,1 triệu tổng / 4,8 triệu train được (+D concat 38,5 / 5,0), Spatial-VRD 169 / 25 triệu. Config gốc `run_base.sh`: 8000 epoch, batch 1024, 32 mẫu âm, margin 12, lr 1e-4, dừng sớm 10 lần đánh giá. Chọn theo valid: đã có (P3.0a).
+  - **Máy tune (code xong 03/12/2026, chưa chạy trên Molab):** `notebooks/snag.py` (mới; dữ liệu v0 qua `prepare_snag_data.py`, cài lib C++, chạy ở nền qua `scripts/baseline_molab_run.py snag`). Cờ thêm vào `run_mmkgc.py` (loại "giao thức đánh giá", `baselines/PROVENANCE.md`): `-skip_test`, `-best_ckpt`, `-test_only`, `-record`, `-valid_batch` (chấm valid theo lô, mặc định 16; kết quả phải giống hệt từng câu). SNAG giữ dừng sớm của tác giả, B là trần epoch. **Lần config gốc còn thiếu** (FB15k-237-IMG, MKG-Y, VRD-Trans): trước tiên `--dry-run` với giây/epoch của lần `smoke`, rồi `--epochs` = 8000 nếu ước lượng dưới 11 giờ, không thì giá trị lớn nhất trong thang {500, 1000, 2000, 4000, 8000} vừa dưới 11 giờ (dự kiến 4000 trên FB15k-237-IMG). B của SNAG chưa biết.
 - [ ] **P3.4** MKGformer trên FB15k-237-IMG (dataset gốc của paper, so trực tiếp được với số công bố) và VRD-Trans. Notebook phải dùng ảnh và mô tả thật (`dataset/FB15k-images`, mô tả KG-BERT), không được để thư mục ảnh rỗng hay text giả.
   - Kiểm lại (22/11/2026): BERT-base + CLIP ViT-B/32, mỗi thực thể và quan hệ là một token mới (`resize_token_embeddings`), không inductive. Tham số: 226,0 triệu gốc, 237,3 triệu trên FB15k-237-IMG, 298,1 triệu trên VRD-Trans. Chọn checkpoint theo valid (`ModelCheckpoint` theo `Eval/hits10`, dừng sớm theo `Eval/mrr` patience 5), không rò test; tiêu chí 2 muốn MRR valid thì đổi `monitor` (thay đổi loại "chọn checkpoint"). Thiếu ảnh: tensor 0.
   - **Phụ thuộc:** `requirements.txt` ghim transformers 4.19, pytorch_lightning 1.3.1, torch 1.7. `modeling_unimo.py` import `apply_chunking_to_forward` từ `transformers.modeling_utils`, không còn ở transformers 5 (Molab: 5.20), và `pl.Trainer.from_argparse_args` không còn ở Lightning 2. Cần môi trường riêng (transformers 4.x, Lightning 1.9) chạy được trên GPU Blackwell; kiểm trước khi viết notebook.
@@ -841,6 +853,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
   - CPU: mỗi ví dụ mở tới 7 ảnh mỗi epoch (1 + 3 aux + 3 rcnn). Đo trên laptop (22/11/2026, ảnh kho MKGformer trung bình 13 KB): khoảng 720 ảnh/giây/nhân, tức khoảng 27 phút/epoch FB15k-237-IMG với 4 worker (config gốc), khoảng 7 phút với 16. Phần GPU chưa đo (`scripts/time_baselines.py mkgformer-gpu`).
 - [ ] **P3.5** Kiểm tra file embedding gốc của tác giả NativE (DB15K) xem họ điền gì cho thực thể thiếu ảnh, ghi vào phụ lục; P3.0b vẫn dùng embedding gốc đó.
 - [ ] **P3.6** MoMoK (mức 1): ~~clone repo `zjukg/MoMoK` làm submodule~~ (quyết định 25/11/2026: không giữ code trong repo, xem dưới); gắn chọn checkpoint theo valid và ghi rank theo P1; depth vào ở tầng dữ liệu, không thêm expert, không sửa kiến trúc; ở ô inductive chạy nguyên bản như NativE. Kiểm tra tái lập (tiêu chí 1) trên MKG-Y bằng đặc trưng gốc của tác giả.
+  - **Máy tune MoMoK (code xong 03/12/2026, chưa chạy trên Molab; thiết kế `docs/superpowers/specs/2026-12-03-baseline-tune-design.md`):** `baselines/patches/MoMoK.diff` thêm `--skip_test 1` (lần tune không chấm test; chỉ chạy được với `--select_on valid`), `--best_ckpt FILE` (trọng số valid tốt nhất), `--test_only FILE` (không train: nạp trọng số rồi chấm test một lần), `--record FILE` (bản ghi JSON của lần chạy; `--record` từ chối file `--resume` có từ trước bản vá). Hàng đợi sinh từ `scripts/baseline_tune.py` (lưới, thang, luật ngân sách B, luật chọn / biên / hội tụ) và `scripts/baseline_runs.py`; chạy bằng `scripts/baseline_molab_run.py momok` (chế độ author / base / edge / converge / test / formal / smoke), notebook `notebooks/momok.py` (mục Tune). Lần 7 (VRD-Trans) còn đang chạy trên Molab; B của MoMoK trên VRD-Trans chờ lần này (P4.0).
   - **Đưa vào (25/11/2026), không chép code:** MoMoK và CMR không có giấy phép, repo này public, nên repo chỉ giữ diff của mình (`baselines/patches/MoMoK.diff`, `CMR.diff`); `scripts/setup_baseline.py <tên> --dest DIR` clone repo của tác giả ở commit cố định rồi áp diff (`--no-patch` cho code nguyên bản). Bảng thay đổi trong `baselines/PROVENANCE.md`.
     - Thay đổi MoMoK (đều ngoài kiến trúc): ma trận nhãn dựng trên GPU (giống hệt từng phần tử, giữ hàm gốc `get_batch_numpy` để so); `get_protocol_metrics` (rank theo luật bằng điểm của giao thức, ghi rank); `--select_on valid` (mặc định: valid mỗi `eval_freq` epoch và sau epoch cuối, test một lần) / `original` (hành vi gốc); sửa lỗi tuple; `random.seed`.
     - Dữ liệu: `scripts/prepare_momok_data.py` (tên dataset `FB15K-237-branch-<dataset>-v0[-Dmean]`, tức chọn nhánh 768 / 768 của tác giả theo tên; từ chối tên chứa `MKG` và bảng concat).
@@ -1067,6 +1080,20 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       Lần 6 đã cho thấy sau epoch 1300 valid không vượt 0,3423, nên đường tới 1300 là đủ (lr không đổi theo epoch, nên lần 7
       đúng là 1300 epoch đầu của lần 6, chỉ khác phần ngẫu nhiên của GPU). Số test của lần 7 không dùng cho việc gì.
     - **FB15K-237-ind, Spatial-VRD** (ô inductive: 1 seed, config gốc, không tune): chạy đúng 2000 epoch như config gốc, không cắt.
+  - **Luật ngân sách epoch áp cho cả ba baseline (đặt 03/12/2026, trước mọi lần tune; thiết kế mục 5.3 của `docs/superpowers/specs/2026-12-03-baseline-tune-design.md`):** luật B ở trên (B nhỏ nhất trong {500, 1000, 2000, 4000, 8000} với B ≥ 1,5 × E) dùng cho NativE và SNAG như MoMoK, một B cho mọi kịch bản của cùng (baseline, bộ dữ liệu). SNAG giữ dừng sớm 10 lần đánh giá của tác giả, B là trần epoch. Khoảng đánh giá valid: NativE mỗi 50 epoch, SNAG và MoMoK mỗi 100. Lần config gốc phải hội tụ (epoch tốt nhất ngoài 10% cuối) mới áp luật; SNAG chạm trần mà epoch tốt nhất nằm trong 10% cuối thì B = trần đã chạy, ghi là cận dưới. **B của từng cặp được ghi ở đây và thêm vào `BUDGETS` trong `scripts/baseline_tune.py` trong cùng một commit, trước mọi lần chạy `base` của cặp đó.**
+    - **B đã biết:** NativE FB15k-237-IMG **500** (Control best 499, +D mean best 249; hai lần chạy cũ tái dùng nếu tính lại nửa hạng không đổi thứ tự hay epoch chọn); MoMoK FB15k-237-IMG **1000**, MKG-Y **4000** (các mục trên).
+    - **Chưa biết:** NativE MKG-Y, VRD-Trans (lần config gốc 1000 epoch chưa chạy); SNAG cả ba bộ (lần config gốc chưa chạy); MoMoK VRD-Trans (chờ lần 7 ở P3.6).
+    - **Thứ tự chạy trên Molab:** `smoke` → `reuse-check` (chỉ NativE FB15k-237-IMG) → `author` → ghi B → `base` → `edge` → `converge` → `test` → `formal` (chi tiết trong `CONTRIBUTING.md`). Mỗi lần chạy ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
+    - **Bảng giờ GPU (ước lượng, giờ; thiết kế mục 5.10, chưa đo; mỗi ô khoảng 8 lần tune, chưa tính chạy lại theo luật hội tụ; thay bảng "Kế hoạch chạy" ở trên cho ba baseline này):**
+
+      | Baseline | Config gốc còn thiếu | Tune | Chính thức (seed 43, 44) | Tổng |
+      |---|---|---|---|---|
+      | NativE | khoảng 4 | 100–145 | 25–35 | 130–185 |
+      | SNAG | khoảng 10–20 | 60–110 | 13–26 | 85–155 |
+      | MoMoK | 5 (lần 7) | 100–160 | 23–38 | 130–205 |
+      | **Tổng** | | | | **345–545 (khoảng 30–45 phiên Molab)** |
+
+      Tính lại sau khi có B thật và số đo trên Molab.
   - **CMR: không chốt ngân sách epoch (27/11/2026).** Giữ config gốc (tối đa 50 epoch, dừng sớm sau 3 epoch valid không tăng), vì:
     - Cả hai lần chạy ở P3.7 dừng sớm xa mốc 50 (FB15K-237-ind: epoch tốt nhất 28, dừng sau 32; Spatial-VRD: 27, dừng sau 31), tức đã hội tụ.
     - lr giảm tuyến tính theo tổng số bước của 50 epoch (`get_linear_schedule_with_warmup`, `num_training_steps = epochs × số bước`), nên đổi số epoch là đổi lịch lr, không còn là config gốc.
@@ -1433,7 +1460,9 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       tầng dữ liệu: **đã quyết 28/11/2026** (mục 3.2): +D chỉ còn +D mean; +Dstat cho NativE trên VRD-Trans và Feature-TransE
       `depth_stats_only` trên Spatial-VRD, VRD-Trans, Spatial-VG. **Tiến độ (03/12/2026):** Feature-TransE Spatial-VRD xong
       (+Dstat − Control +0,0110 "có", vector depth "bằng"; P3.1), VRD-Trans đang chạy, VG chưa; MoMoK đã có lần chạy config
-      gốc trên FB15k-237-IMG, MKG-Y, VRD-Trans (P3.6); NativE, SNAG, MKGformer chưa tune.
+      gốc trên FB15k-237-IMG, MKG-Y, VRD-Trans (P3.6); NativE, SNAG, MKGformer chưa tune. **Máy tune cho NativE, SNAG, MoMoK:
+      code xong 03/12/2026, chưa chạy trên Molab** (P3.3, P3.6; B và bảng giờ ở P4.0). **Luật đọc +D mean − Control** (cho C2, đặt trước
+      mọi lần tune, duyệt 03/12/2026): mục 3.2 điểm 5; `scripts/e5_summary.py`.
     - **E6. Phân tích theo nhóm quan hệ** (P5), chỉ đọc lại file rank E3, chạy trên laptop. Thiết kế (duyệt 29/11/2026):
       `docs/superpowers/specs/2026-11-28-e6-relation-groups-design.md`.
       - Nhóm: 4 nhóm của `relation_category.tsv`, nhóm con BOX2D (nhãn chỉ so vị trí / kích thước hai box) và DEPTH-ORDER

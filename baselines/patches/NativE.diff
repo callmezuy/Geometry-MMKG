@@ -1,6 +1,6 @@
 --- a/args.py
 +++ b/args.py
-@@ -17,6 +17,13 @@
+@@ -17,6 +17,19 @@
      arg.add_argument('-adv_temp', type=float, default=2.0)
      arg.add_argument('-visual', type=str, default='random')
      arg.add_argument('-seed', type=int, default=42)
@@ -11,21 +11,36 @@
 +    arg.add_argument('-valid_steps', type=int, default=10, help='evaluate on valid every N epochs')
 +    arg.add_argument('-patience', type=int, default=0, help='early stop after N evaluations without improvement (0 = off)')
 +    arg.add_argument('-valid_max', type=int, default=0, help='evaluate on a seeded random subset of N valid triples (0 = all)')
++    arg.add_argument('-valid_batch', type=int, default=16, help='queries per batch in the Python validation ranking (1 = per query; equality with 1 is tested on a toy model and checked on real models by the Molab smoke run; a difference is reported, never tolerated)')
++    # [Geometry-MMKG] tuning protocol flags
++    arg.add_argument('-skip_test', type=int, default=0, choices=[0, 1], help='1: no test run and no rank file (tune / author runs)')
++    arg.add_argument('-best_ckpt', type=str, default='', help='after training, save the best-validation learnable weights here')
++    arg.add_argument('-test_only', type=str, default='', help='no training: load these weights (from -best_ckpt) and test once')
++    arg.add_argument('-record', type=str, default='', help='write the JSON run record (validation history, best epoch, seconds, args) here')
      arg.add_argument('-missing_rate', type=float, default=0.8)
      arg.add_argument('-postfix', type=str, default='')
      arg.add_argument('-con_temp', type=float, default=0)
 --- a/mmkgc/config/Tester.py
 +++ b/mmkgc/config/Tester.py
-@@ -73,19 +73,32 @@
+@@ -14,6 +14,7 @@
+ from sklearn.metrics import roc_auc_score
+ import copy
+ from tqdm import tqdm
++from .ValidSelector import filtered_rank
+ 
+ class Tester(object):
+ 
+@@ -73,19 +74,33 @@
              
              
  
 -    def run_link_prediction(self, type_constrain=False):
 +    def run_link_prediction(self, type_constrain=False, rank_file=None):
 +        """rank_file: if given, also compute filtered head/tail ranks per test triple in Python
-+        (same rule as the C++ tester: strictly lower score is better, other true triples from
++        (half tie rule: 1 + #lower + 0.5 * #equal, other true triples from
 +        train/valid/test filtered, no type constraint) and write them as CSV
 +        h_id,r_id,t_id,rank_head,rank_tail for Geometry-MMKG's scripts/compute_metrics.py."""
++        self.rank_mismatch = 0.0  # |MRR C++ - MRR Python| of the last rank file
          self.lib.initTest()
          self.data_loader.set_sampling_mode('link')
          if type_constrain:
@@ -50,12 +65,12 @@
          self.lib.test_link_prediction(type_constrain)
  
          mrr = self.lib.getTestLinkMRR(type_constrain)
-@@ -93,8 +106,51 @@
+@@ -93,8 +108,49 @@
          hit10 = self.lib.getTestLinkHit10(type_constrain)
          hit3 = self.lib.getTestLinkHit3(type_constrain)
          hit1 = self.lib.getTestLinkHit1(type_constrain)
 +        if rank_file:
-+            self._write_ranks(rank_file, dumped, (mrr, mr, hit10, hit3, hit1))
++            self.rank_mismatch = self._write_ranks(rank_file, dumped, (mrr, mr, hit10, hit3, hit1))
          return mrr, mr, hit10, hit3, hit1
  
 +    def _load_filters(self):
@@ -78,13 +93,7 @@
 +
 +    @staticmethod
 +    def _filtered_rank(score, true_id, true_set):
-+        s = np.asarray(score).reshape(-1)
-+        v = s[true_id]
-+        better = int((s < v).sum())
-+        others = [e for e in true_set if e != true_id]
-+        if others:
-+            better -= int((s[np.asarray(others, dtype=np.int64)] < v).sum())
-+        return better + 1
++        return filtered_rank(score, true_id, true_set)
 +
 +    @staticmethod
 +    def _write_ranks(path, rows, cpp_metrics):
@@ -98,13 +107,17 @@
 +        print(f"Saved {len(rows)} per-triple ranks to {path}")
 +        print("Rank check  (MRR, MR, H@10, H@3, H@1)  C++: " + ", ".join(f"{x:.6f}" for x in cpp_metrics)
 +              + "  | Python: " + ", ".join(f"{x:.6f}" for x in py))
++        diff = abs(float(cpp_metrics[0]) - float(py[0]))
++        if diff > 1e-4:
++            print(f"RANK MISMATCH: |MRR C++ - MRR Python| = {diff:.6f} > 1e-4")
++        return diff
 +
      def get_best_threshlod(self, score, ans):
          res = np.concatenate([ans.reshape(-1,1), score.reshape(-1,1)], axis = -1)
          order = np.argsort(score)
 --- /dev/null
 +++ b/mmkgc/config/ValidSelector.py
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,191 @@
 +# coding:utf-8
 +"""
 +[Geometry-MMKG] Checkpoint selection on the VALIDATION split (RESEARCH_PLAN.md, P3.0).
@@ -117,9 +130,13 @@
 +upstream behaviour (needed to check that our copy still reproduces the published numbers).
 +
 +Evaluation is pure Python (no OpenKE C++ state, so it cannot disturb the test loader):
-+filtered ranks over ALL entities, head + tail pooled, no type constraint, strict tie rule
-+(rank = 1 + #entities with a strictly lower score, other true answers from train+valid+test
-+excluded) -- the same protocol as Tester.run_link_prediction and core/models/evaluation.py.
++filtered ranks over ALL entities, head + tail pooled, no type constraint, half tie rule
++(rank = 1 + #entities with a strictly lower score + 0.5 * #entities with an equal score, the
++true answer and the other true answers from train+valid+test excluded). The rule is identical
++to the strict one for continuous scores; it only differs on exact ties.
++Queries are scored in batches (one predict call per batch). Equality with batch=1 is tested on a
++toy model (tests/test_valid_selector.py) and checked on real models by the Molab smoke run
++(batch 1 vs 16); any difference is to be reported, never tolerated.
 +
 +This file is identical in baselines/NativE/mmkgc/config/ and baselines/SNAG/SNAG_MKGC/mmkgc/config/.
 +"""
@@ -153,14 +170,37 @@
 +
 +
 +def filtered_rank(score, true_id, true_set):
-+    """score: lower is better (OpenKE predict)."""
++    """score: lower is better (OpenKE predict). rank = 1 + #lower + 0.5 * #equal, excluding
++    true_id and every id in true_set."""
 +    s = np.asarray(score).reshape(-1)
 +    v = s[true_id]
-+    better = int((s < v).sum())
++    lower = int((s < v).sum())
++    equal = int((s == v).sum()) - 1  # the true id itself
 +    others = [e for e in true_set if e != true_id]
 +    if others:
-+        better -= int((s[np.asarray(others, dtype=np.int64)] < v).sum())
-+    return better + 1
++        o = s[np.asarray(others, dtype=np.int64)]
++        lower -= int((o < v).sum())
++        equal -= int((o == v).sum())
++    return 1.0 + lower + 0.5 * equal
++
++
++def write_record(path, selector, extra):
++    """JSON run record: selector.record() merged with `extra` (extra wins on clashes)."""
++    import json
++    rec = dict(selector.record())
++    rec.update(extra)
++    with open(path, "w") as f:
++        json.dump(rec, f, indent=2)
++
++
++def load_learnable(model, path):
++    """Load a file written by ValidSelector.save_best into `model` (frozen tables untouched)."""
++    state = torch.load(path, map_location="cpu", weights_only=True)
++    known = set(dict(model.named_parameters())) | set(dict(model.named_buffers()))
++    missing = [k for k in state if k not in known]
++    if missing:
++        raise RuntimeError(f"[ValidSelector] unknown keys in saved state: {missing[:5]}")
++    model.load_state_dict(state, strict=False)
 +
 +
 +class ValidSelector(object):
@@ -172,10 +212,12 @@
 +    (seeded) of the validation split, for very large graphs (Spatial-VG).
 +    """
 +
-+    def __init__(self, in_path, split="valid2id.txt", every=10, patience=0, max_triples=0, seed=0, log=print):
++    def __init__(self, in_path, split="valid2id.txt", every=10, patience=0, max_triples=0, seed=0, log=print, batch=16):
 +        self.every = max(1, int(every))
 +        self.patience = int(patience)
 +        self.log = log
++        self.batch = max(1, int(batch))
++        self.stopped_early = False
 +        triples = read_triples(os.path.join(in_path, split))
 +        if not triples:
 +            raise ValueError(f"ValidSelector: no triples in {os.path.join(in_path, split)}")
@@ -193,23 +235,35 @@
 +        return (epoch + 1) % self.every == 0
 +
 +    @torch.no_grad()
-+    def evaluate(self, model):
++    def _ranks(self, model):
++        """Filtered half ranks, [head, tail] per validation triple, in triple order. One predict
++        call per batch: B queries are concatenated into flat arrays of length B * ent_tot."""
 +        was_training = model.training
 +        model.eval()
 +        dev = next(model.parameters()).device
-+        all_e = torch.arange(model.ent_tot, dtype=torch.long, device=dev)
++        n = model.ent_tot
++        all_e = torch.arange(n, dtype=torch.long, device=dev)
 +        ranks = []
-+        for h, r, t in self.triples:
-+            H = torch.tensor([h], dtype=torch.long, device=dev)
-+            R = torch.tensor([r], dtype=torch.long, device=dev)
-+            T = torch.tensor([t], dtype=torch.long, device=dev)
-+            s = model.predict({"batch_h": all_e, "batch_t": T, "batch_r": R, "mode": "head_batch"})
-+            ranks.append(filtered_rank(s, h, self.heads.get((r, t), ())))
-+            s = model.predict({"batch_h": H, "batch_t": all_e, "batch_r": R, "mode": "tail_batch"})
-+            ranks.append(filtered_rank(s, t, self.tails.get((h, r), ())))
++        for i in range(0, len(self.triples), self.batch):
++            chunk = self.triples[i:i + self.batch]
++            B = len(chunk)
++            H = torch.tensor([x[0] for x in chunk], dtype=torch.long, device=dev)
++            R = torch.tensor([x[1] for x in chunk], dtype=torch.long, device=dev)
++            T = torch.tensor([x[2] for x in chunk], dtype=torch.long, device=dev)
++            Rn, Hn, Tn = R.repeat_interleave(n), H.repeat_interleave(n), T.repeat_interleave(n)
++            sh = np.asarray(model.predict({"batch_h": all_e.repeat(B), "batch_t": Tn, "batch_r": Rn,
++                                           "mode": "head_batch"})).reshape(B, n)
++            st = np.asarray(model.predict({"batch_h": Hn, "batch_t": all_e.repeat(B), "batch_r": Rn,
++                                           "mode": "tail_batch"})).reshape(B, n)
++            for j, (h, r, t) in enumerate(chunk):
++                ranks.append(filtered_rank(sh[j], h, self.heads.get((r, t), ())))
++                ranks.append(filtered_rank(st[j], t, self.tails.get((h, r), ())))
 +        if was_training:
 +            model.train()
-+        rk = np.asarray(ranks, dtype=np.float64)
++        return np.asarray(ranks, dtype=np.float64)
++
++    def evaluate(self, model):
++        rk = self._ranks(model)
 +        return {"mrr": float(np.mean(1 / rk)), "mr": float(rk.mean()), "hit10": float(np.mean(rk <= 10)),
 +                "hit3": float(np.mean(rk <= 3)), "hit1": float(np.mean(rk <= 1))}
 +
@@ -228,7 +282,23 @@
 +            self.bad += 1
 +        self.log(f"[ValidSelector] epoch {epoch}: valid MRR {m['mrr']:.4f} | MR {m['mr']:.1f} | "
 +                 f"H@1 {m['hit1']:.4f} | H@10 {m['hit10']:.4f}  (best {self.best_mrr:.4f} @ epoch {self.best_epoch})")
-+        return self.patience > 0 and self.bad >= self.patience
++        self.stopped_early = self.patience > 0 and self.bad >= self.patience
++        return self.stopped_early
++
++    def record(self):
++        """Run record fragment. Epochs are completed epochs (stored 0-based epoch + 1)."""
++        return {"every": self.every,
++                "history": [[e + 1, m] for e, m in self.history],
++                "best_epoch": self.best_epoch + 1,
++                "best_valid_mrr": self.best_mrr,
++                "stopped_early": bool(self.stopped_early),
++                "n_valid": len(self.triples)}
++
++    def save_best(self, path):
++        """Save the best weights (trainable parameters + buffers) for load_learnable."""
++        if self.best_state is None:
++            raise RuntimeError("[ValidSelector] nothing to save: no validation run happened")
++        torch.save(self.best_state, path)
 +
 +    def restore_best(self, model):
 +        if self.best_state is None:
@@ -316,14 +386,25 @@
  	def save_checkpoint(self, path):
 --- a/run_adv_wgan_gp.py
 +++ b/run_adv_wgan_gp.py
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,8 @@
++import sys
++import time
  import torch
  from mmkgc.config import Tester, WCGTrainerGP
-+from mmkgc.config.ValidSelector import ValidSelector
++from mmkgc.config.ValidSelector import ValidSelector, load_learnable, write_record
  from mmkgc.module.model import AdvRelRotatE
  from mmkgc.module.loss import SigmoidLoss
  from mmkgc.module.strategy import NegativeSamplingGP
-@@ -27,9 +28,9 @@
+@@ -11,6 +14,8 @@
+ if __name__ == "__main__":
+     args = get_args()
+     print(args)
++    if (args.skip_test or args.best_ckpt or args.record) and args.select_on != "valid":
++        sys.exit("-skip_test 1 / -best_ckpt / -record need -select_on valid")
+     # set the seed
+     torch.manual_seed(args.seed)
+     torch.cuda.manual_seed_all(args.seed)
+@@ -27,9 +32,9 @@
      )
      # dataloader for test
      test_dataloader = TestDataLoader(
@@ -336,22 +417,44 @@
      # define the model
      kge_score = AdvRelRotatE(
          ent_tot=train_dataloader.get_ent_tot(),
-@@ -67,10 +68,13 @@
+@@ -67,10 +72,32 @@
          mu=args.mu
      )
  
 -    trainer.run()
-+    if args.select_on == "valid":
-+        trainer.valid_selector = ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
-+                                               patience=args.patience, max_triples=args.valid_max, seed=args.seed)
-+    trainer.run()  # with select_on=valid the best-validation weights are restored here
-     kge_score.save_checkpoint(args.save)
+-    kge_score.save_checkpoint(args.save)
++    if args.test_only:
++        # no training: load the weights saved by -best_ckpt, then test once
++        load_learnable(kge_score, args.test_only)
++    else:
++        if args.select_on == "valid":
++            trainer.valid_selector = ValidSelector("./benchmarks/" + args.dataset + '/', every=args.valid_steps,
++                                                   patience=args.patience, max_triples=args.valid_max, seed=args.seed,
++                                                   batch=args.valid_batch)
++        t0 = time.time()
++        trainer.run()  # with select_on=valid the best-validation weights are restored here
++        seconds = time.time() - t0
++        if args.best_ckpt:
++            trainer.valid_selector.save_best(args.best_ckpt)
++        if not args.skip_test:
++            kge_score.save_checkpoint(args.save)
++            kge_score.load_checkpoint(args.save)
  
      # test the model
-     kge_score.load_checkpoint(args.save)
-     tester = Tester(model=kge_score, data_loader=test_dataloader, use_gpu=True)
+-    kge_score.load_checkpoint(args.save)
+-    tester = Tester(model=kge_score, data_loader=test_dataloader, use_gpu=True)
 -    tester.run_link_prediction(type_constrain=False)
-+    tester.run_link_prediction(type_constrain=False, rank_file=args.rank_file or None)
++    tested = bool(args.test_only) or not args.skip_test
++    mismatch = 0.0
++    if tested:
++        tester = Tester(model=kge_score, data_loader=test_dataloader, use_gpu=True)
++        tester.run_link_prediction(type_constrain=False, rank_file=args.rank_file or None)
++        mismatch = tester.rank_mismatch
++    if args.record and not args.test_only:
++        write_record(args.record, trainer.valid_selector,
++                     {"epochs": args.epoch, "seconds": seconds, "tested": tested, "args": vars(args)})
++    if mismatch > 1e-4:
++        sys.exit(4)  # rank files and record are written; the queue stops on exit code 4
 --- a/run_adv_wgan_gp_3modal.py
 +++ b/run_adv_wgan_gp_3modal.py
 @@ -1,5 +1,6 @@
