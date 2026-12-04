@@ -1117,7 +1117,10 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       - **SNAG MKG-Y 2000 (04/12/2026).** Lần config gốc: trần 8000, dừng sớm ở epoch 2400, chạy 26 phút. Valid tốt nhất
         0,37372 ở epoch 1400, nên ngưỡng E là 0,37172. Epoch 1100 có 0,37174, vừa đạt. Vậy **E = 1100**, B ≥ 1650, và
         **B = 2000**. Lần này được dùng lại làm điểm config gốc (tốt nhất 1400 ≤ B).
-    - **Chưa biết:** NativE MKG-Y, VRD-Trans (lần config gốc 1000 epoch đang chạy); SNAG FB15k-237-IMG, VRD-Trans (lần config gốc chưa xong).
+      - **SNAG FB15k-237-IMG 2000 (04/12/2026).** Lần config gốc: trần 4000, dừng sớm ở epoch 2500, chạy 5,6 giờ. Valid
+        tốt nhất 0,33459 ở epoch 1500, nên ngưỡng E là 0,33259. Epoch 600 có 0,33124, dưới ngưỡng; epoch 700 có 0,33266,
+        đạt. Vậy **E = 700**, B ≥ 1050, và **B = 2000**. Lần này được dùng lại làm điểm config gốc (tốt nhất 1500 ≤ B).
+    - **Chưa biết:** NativE MKG-Y, VRD-Trans (lần config gốc 1000 epoch đang chạy); SNAG VRD-Trans (lần config gốc chưa xong).
     - **Thứ tự chạy trên Molab:** `smoke` → `reuse-check` (chỉ NativE FB15k-237-IMG) → `author` → ghi B → `base` → `edge` → `converge` → `test` → `formal` (chi tiết trong `CONTRIBUTING.md`). Mỗi lần chạy ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
     - **Bảng giờ GPU (ước lượng, giờ; thiết kế mục 5.10, chưa đo; mỗi ô khoảng 8 lần tune, chưa tính chạy lại theo luật hội tụ; thay bảng "Kế hoạch chạy" ở trên cho ba baseline này):**
 

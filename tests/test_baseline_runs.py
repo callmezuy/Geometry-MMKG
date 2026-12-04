@@ -156,7 +156,7 @@ def test_plan_author_and_smoke():
 def test_snag_author_needs_explicit_epochs():
     for ep in (None, 0):
         try:
-            br.plan_runs("snag", "FB15k-237-IMG", "control", "author", [], epochs=ep)
+            br.plan_runs("snag", "Spatial-VRD-Trans", "control", "author", [], epochs=ep)
         except ValueError as e:
             assert "--epochs" in str(e) and "P4.0" in str(e) and "11 h" in str(e), str(e)
         else:
