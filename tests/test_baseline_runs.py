@@ -2,12 +2,23 @@
 Run specs, commands, HF paths and queue planning of NativE / SNAG / MoMoK (scripts/baseline_runs.py).
 Run from Code/:  python tests/test_baseline_runs.py
 """
+import contextlib
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 import baseline_runs as br  # noqa: E402
 import baseline_tune as bt  # noqa: E402
+
+
+@contextlib.contextmanager
+def unknown_budgets(*keys):
+    """Run a block as if these (baseline, dataset) budgets were not set yet (BUDGETS grows as author runs finish)."""
+    old = {k: bt.BUDGETS.pop(k) for k in keys if k in bt.BUDGETS}
+    try:
+        yield
+    finally:
+        bt.BUDGETS.update(old)
 
 PATHS = {"out_dir": "/out"}
 
@@ -120,21 +131,24 @@ def test_stem_and_hf_dir():
 
 
 def test_plan_requires_budget():
-    for mode in ("base", "edge", "converge"):
-        try:
-            br.plan_runs("snag", "MKG-Y", "control", mode, [])
-        except ValueError as e:
-            assert str(e) == "no epoch budget for snag/MKG-Y: run mode author first", str(e)
-        else:
-            raise AssertionError(mode)
+    with unknown_budgets(("snag", "MKG-Y")):
+        for mode in ("base", "edge", "converge"):
+            try:
+                br.plan_runs("snag", "MKG-Y", "control", mode, [])
+            except ValueError as e:
+                assert str(e) == "no epoch budget for snag/MKG-Y: run mode author first", str(e)
+            else:
+                raise AssertionError(mode)
 
 
 def test_plan_author_and_smoke():
-    p = br.plan_runs("snag", "MKG-Y", "control", "author", [], epochs=3000)
-    assert len(p) == 1 and p[0].epochs == 3000 and p[0].kind == "author" and (p[0].lr, p[0].axis2) == (1e-4, 12)
-    assert br.plan_runs("snag", "MKG-Y", "dmean", "author", []) == []
-    assert br.plan_runs("momok", "Spatial-VRD-Trans", "control", "author", [])[0].epochs == 2000
-    assert br.plan_runs("native", "MKG-Y", "control", "author", [], epochs=0)[0].epochs == 1000
+    with unknown_budgets(("snag", "MKG-Y"), ("momok", "Spatial-VRD-Trans"), ("native", "MKG-Y")):
+        p = br.plan_runs("snag", "MKG-Y", "control", "author", [], epochs=3000)
+        assert len(p) == 1 and p[0].epochs == 3000 and p[0].kind == "author" and (p[0].lr, p[0].axis2) == (1e-4, 12)
+        assert br.plan_runs("snag", "MKG-Y", "dmean", "author", []) == []
+        assert br.plan_runs("momok", "Spatial-VRD-Trans", "control", "author", [])[0].epochs == 2000
+        assert br.plan_runs("native", "MKG-Y", "control", "author", [], epochs=0)[0].epochs == 1000
+    assert br.plan_runs("snag", "MKG-Y", "control", "author", [], epochs=3000) == []   # budget known: nothing to run
     sm = br.plan_runs("native", "MKG-Y", "dmean", "smoke", [])
     assert len(sm) == 1 and sm[0].epochs == 2 and sm[0].kind == "smoke"
 

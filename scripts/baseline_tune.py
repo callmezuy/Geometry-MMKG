@@ -31,7 +31,8 @@ CELLS = {
     "momok": {d: ("control", "dmean") for d in _DATASETS},
 }
 
-BUDGETS = {("native", "FB15k-237-IMG"): 500, ("momok", "FB15k-237-IMG"): 1000, ("momok", "MKG-Y"): 4000}
+BUDGETS = {("native", "FB15k-237-IMG"): 500, ("momok", "FB15k-237-IMG"): 1000, ("momok", "MKG-Y"): 4000,
+           ("momok", "Spatial-VRD-Trans"): 2000, ("snag", "MKG-Y"): 2000}
 
 OFFICIAL_SEEDS = {"FB15k-237-IMG": (43, 44), "Spatial-VRD-Trans": (43, 44), "MKG-Y": ()}
 

@@ -2,6 +2,7 @@
 Queue runner of NativE / SNAG / MoMoK on Molab (scripts/baseline_molab_run.py): fake HF api and fake execute, no
 network, no training. Run from Code/:  python tests/test_baseline_runner.py
 """
+import contextlib
 import json
 import os
 import sys
@@ -12,6 +13,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import baseline_molab_run as mr  # noqa: E402
 import baseline_runs as br  # noqa: E402
 import baseline_tune as bt  # noqa: E402
+
+
+@contextlib.contextmanager
+def unknown_budgets(*keys):
+    """Run a block as if these (baseline, dataset) budgets were not set yet (BUDGETS grows as author runs finish)."""
+    old = {k: bt.BUDGETS.pop(k) for k in keys if k in bt.BUDGETS}
+    try:
+        yield
+    finally:
+        bt.BUDGETS.update(old)
 
 DS = "FB15k-237-IMG"
 
@@ -606,7 +617,8 @@ def test_refusals_go_to_progress_and_end_with_alldone():
     assert api.uploads() == []
     # SNAG author without --epochs: refusal line, nothing run
     runs = tempfile.mkdtemp()
-    rc = _main(["snag", "--datasets", "MKG-Y", "--scenarios", "control", "--mode", "author"], runs, FakeApi())
+    with unknown_budgets(("snag", "MKG-Y")):
+        rc = _main(["snag", "--datasets", "MKG-Y", "--scenarios", "control", "--mode", "author"], runs, FakeApi())
     text = "\n".join(_progress(runs))
     assert "FAIL snag/MKG-Y/control" in text and "--epochs" in text and "P4.0" in text
     assert _progress(runs)[-1].startswith("ALLDONE")

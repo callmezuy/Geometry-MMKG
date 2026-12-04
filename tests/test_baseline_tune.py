@@ -41,7 +41,9 @@ def test_grids_contain_author_point():
     assert bt.CELLS["native"]["Spatial-VRD-Trans"] == ("control", "dmean", "dstat")
     assert bt.CELLS["native"]["MKG-Y"] == ("control", "dmean")
     assert bt.CELLS["momok"]["Spatial-VRD-Trans"] == ("control", "dmean")
-    assert bt.BUDGETS[("momok", "MKG-Y")] == 4000 and len(bt.BUDGETS) == 3
+    assert bt.BUDGETS[("momok", "MKG-Y")] == 4000 and bt.BUDGETS[("native", "FB15k-237-IMG")] == 500
+    assert all(b in bt.BUDGET_LADDER for b in bt.BUDGETS.values())
+    assert all(d in bt.CELLS[b] for b, d in bt.BUDGETS)
 
 
 def test_budget_known_values():
