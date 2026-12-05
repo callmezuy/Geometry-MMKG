@@ -1792,7 +1792,9 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       `text_only` (1 seed) cho câu "mô hình có dùng ảnh trên MMKG không"; FB15K-237-ind `text_only` chỉ khi cả FB15k-237-IMG
       và MKG-Y đều không "có" (điều kiện đặt trước). Khoảng 12–15 giờ GPU (thêm khoảng 5 giờ nếu chạy FB15K-237-ind).
       Trạng thái (05/12/2026): biến thể `rgb_only`, `depth_alone_stats` và ô E12 đã có code và test, chạy được trên
-      Molab (ô tune của notebook); còn `scripts/e12_summary.py`.
+      Molab (ô tune của notebook). `scripts/e12_summary.py` (Shapley theo truy vấn, v(∅) tính thẳng, cặp và luật đọc
+      6.2 / 6.3) và phần hạng phụ luật nửa hạng của `e7_tie_recheck.py` đã có code và test. Trước khi đọc: chạy
+      `e7_tie_recheck.py` trên ô E3 `depth_stats_only`, `no_depth` của Spatial-VRD và `fixed`, `no_depth` của MKG-Y.
     - **E13. Thông tin 3D và độ mịn của số độ sâu** (thêm 05/12/2026 theo góp ý ý 2, người dùng duyệt; cùng thiết kế).
       UniDepthV2 (depth theo mét, intrinsics) và GeoCalib (hướng trọng lực) trên Spatial-VRD; bảng `m_grid9`, `geo3d_cam`,
       `geo3d_grav`; lưới n × n (n = 1–5) để trả lời "9 số đã đủ chưa". Probe trên valid trước; KGC chỉ khi qua cổng đặt trước

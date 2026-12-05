@@ -63,6 +63,40 @@ def test_shared_inputs_are_counted():
         assert glob.glob(os.path.join(out, "ranks_*_test_tiehalf.csv"))
 
 
+def _aux(path):
+    with open(path, encoding="utf-8") as f:
+        return sorted((int(r["h_id"]), int(r["r_id"]), int(r["t_id"]), float(r["rank_head_img"]),
+                       float(r["rank_tail_img"]), int(r["rank_rel"])) for r in csv.DictReader(f))
+
+
+def test_scene_graph_writes_the_half_rule_auxiliary_ranks():
+    """E12 (spec 4.3): the Shapley values of the in-image and relation MRR need half-rule auxiliary ranks for the E3
+    cells too, so on a scene graph the recheck also writes ranks_<stem>_test_tiehalf_aux.csv."""
+    with tempfile.TemporaryDirectory() as root:
+        data = os.path.join(root, "Spatial-VRD")
+        os.makedirs(data)
+        _tiny_dataset(data, missing=(), scene_graph=True)
+        torch.save(torch.randn(12, 9, generator=torch.Generator().manual_seed(1)),
+                   os.path.join(data, "ent_depth_stats.pt"))
+        out = _run(root, data)
+        rec = rc.recheck(out, data, device=torch.device("cpu"))[0]
+        stem = rec["stem"]
+        path = os.path.join(out, f"ranks_{stem}_test_tiehalf_aux.csv")
+        assert os.path.exists(path)
+        assert _aux(path) == _aux(os.path.join(out, f"ranks_{stem}_test_aux.csv"))   # no shared inputs
+        assert "in_image" in rec["test"] and "relation" in rec["test"]
+
+
+def test_knowledge_graph_writes_no_auxiliary_ranks():
+    with tempfile.TemporaryDirectory() as root:
+        data = os.path.join(root, "Tiny")
+        os.makedirs(data)
+        _tiny_dataset(data, missing=())
+        out = _run(root, data)
+        rc.recheck(out, data, device=torch.device("cpu"))
+        assert not glob.glob(os.path.join(out, "ranks_*_tiehalf_aux.csv"))
+
+
 if __name__ == "__main__":
     for _name, _fn in list(globals().items()):
         if _name.startswith("test_") and callable(_fn):

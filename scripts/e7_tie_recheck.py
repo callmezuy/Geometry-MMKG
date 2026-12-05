@@ -7,7 +7,10 @@ half-rule ranks the E7 table uses for every row.
   python scripts/e7_tie_recheck.py --cell-dir results/geometry-e3/Spatial-VRD/no_depth --data data/Spatial-VRD
 
 For every ckpt_<stem>.pt in --cell-dir: ranks_<stem>_test_tiehalf.csv and metrics_<stem>_tiehalf.json (MRR before /
-after, the number of entities that share their model inputs with another entity, the share of tied queries).
+after, the number of entities that share their model inputs with another entity, the share of tied queries). On a
+scene graph with image ids (Spatial-VRD, Spatial-VRD-Trans) also ranks_<stem>_test_tiehalf_aux.csv, the half-rule
+in-image and relation ranks the E12 Shapley values need (docs/superpowers/specs/2026-12-05-e12-e13-advisor-design.md
+4.3).
 """
 import argparse
 import glob
@@ -22,9 +25,10 @@ sys.path.insert(0, CODE_DIR)
 sys.path.insert(0, os.path.join(CODE_DIR, "scripts"))
 
 from core.data_engineering.fast_dataset import (  # noqa: E402
-    TripleBatches, get_all_true_triplets, load_depth_stats, load_entity_features, load_triples, read_count)
+    TripleBatches, entity_image_ids, get_all_true_triplets, load_depth_stats, load_entity_features, load_triples,
+    read_count)
 from core.models.evaluation import (  # noqa: E402
-    evaluate_link_prediction, format_metrics, save_ranks, save_tie_counts, tie_groups)
+    evaluate_link_prediction, format_metrics, save_aux_ranks, save_ranks, save_tie_counts, tie_groups)
 from e3_mask_eval import load_model  # noqa: E402
 
 TOLERANCE = 0.0005
@@ -49,6 +53,7 @@ def recheck(cell_dir, data_dir, eval_batch_size=512, device=None):
     n_rel = read_count(os.path.join(data_dir, "relation2id.txt"))
     train, test = load_triples(data_dir, "train"), load_triples(data_dir, "test")
     all_true = get_all_true_triplets(data_dir)
+    entity_image = entity_image_ids(data_dir)
     out = []
     for path in ckpts:
         stem = os.path.basename(path)[len("ckpt_"):-len(".pt")]
@@ -57,7 +62,8 @@ def recheck(cell_dir, data_dir, eval_batch_size=512, device=None):
         geo = geo_for(ckpt, data_dir, len(feats.text), feats.mask.cpu(), train)
         m = evaluate_link_prediction(model, feats.text, feats.rgb, feats.depth, TripleBatches(test, eval_batch_size),
                                      all_true, device, return_ranks=True, desc="test (half tie rule)",
-                                     all_mask=feats.mask, all_geo=None if geo is None else geo.to(device))
+                                     all_mask=feats.mask, all_geo=None if geo is None else geo.to(device),
+                                     entity_image=entity_image)
         groups = tie_groups(model, None, feats.text, feats.rgb, feats.depth, feats.mask,
                             None if geo is None else geo)
         sizes = torch.bincount(groups)
@@ -71,6 +77,8 @@ def recheck(cell_dir, data_dir, eval_batch_size=512, device=None):
             print(f"WARNING {stem}: |delta MRR| above {TOLERANCE}: E3 verdicts must be re-read (spec 5.4)")
         save_ranks(m["ranks"], os.path.join(cell_dir, f"ranks_{stem}_test_tiehalf.csv"))
         save_tie_counts(m["ranks"], os.path.join(cell_dir, f"ranks_{stem}_test_tiehalf_ties.csv"))
+        if entity_image is not None:
+            save_aux_ranks(m["ranks"], os.path.join(cell_dir, f"ranks_{stem}_test_tiehalf_aux.csv"))
         with open(os.path.join(cell_dir, f"metrics_{stem}_tiehalf.json"), "w", encoding="utf-8") as f:
             json.dump(rec, f, indent=2)
         print(f"{stem}: strict {old:.6f} -> half {m['mrr']:.6f} (|delta| {rec['abs_delta']:.2e}, "

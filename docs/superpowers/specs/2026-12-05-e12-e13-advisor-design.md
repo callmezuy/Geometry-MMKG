@@ -282,6 +282,16 @@ tuyên bố C1–C6 cập nhật theo mục 6 và 7 khi có số.
 
 ## 11. Để người viết code tự quyết
 
+Đã chốt khi viết `scripts/e12_summary.py` (05/12/2026, trước khi có số):
+- Luật nửa hạng cho mọi ô ở cả ba thước đo. Ô E3 (`depth_stats_only`, `no_depth` trên Spatial-VRD; `fixed`,
+  `no_depth` trên MKG-Y) chấm theo luật chặt, nên cần chạy lại `scripts/e7_tie_recheck.py` trên checkpoint của chúng;
+  trên scene graph script này nay ghi thêm `ranks_<stem>_test_tiehalf_aux.csv` (hạng trong ảnh và hạng quan hệ). Thiếu
+  file thì script tổng hợp từ chối. Hạng quan hệ của ô đã train không có luật hoà (embedding quan hệ liên tục, không
+  hai quan hệ nào bằng điểm); v(∅) cho mọi quan hệ bằng điểm, theo mục 4.3.
+- Khoảng tin cậy của tỉ lệ φ_D / φ_R: mỗi lần bootstrap rút một bộ chỉ số truy vấn dùng chung cho ba seed (ba seed chấm
+  cùng các bộ ba test), lấy trung bình φ qua seed rồi chia. Nếu φ_R > 0 ở dưới 97,5 % số lần rút thì tỉ lệ không có
+  nghĩa: không viết câu so sánh, chỉ báo φ.
+
 - Kích thước UniDepthV2 (ViT-S / B / L) nếu bản L không vừa máy; ghi lại bản đã dùng.
 - Cách xếp ô E12 / E13 vào notebook `geometry.py` (theo mẫu ô E7, E11).
 
