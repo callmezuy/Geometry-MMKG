@@ -82,13 +82,20 @@ Mỗi sandbox chạy hết các ô của mình theo đúng thứ tự `base` →
 
 ## 6. Bể chung
 
-Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo luật 2. Thường B2 và A2 xong trước. Lấy MoMoK VRD-Trans dmean trước: ô dài nhất (mỗi lần khoảng 8,5 giờ).
+Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo luật 2. Thường B2 và A2 xong trước. Lấy theo thứ tự trong bảng.
 
-| Ô | Giờ GPU (ước lượng) | Sandbox nhận |
-|---|---|---|
-| SNAG VRD-Trans control | 10–60 | |
-| SNAG VRD-Trans dmean | 10–65 | |
-| MoMoK VRD-Trans dmean | 75–120 | |
+Ô E12 / E13 (thiết kế: `docs/superpowers/specs/2026-12-05-e12-e13-advisor-design.md`) chạy bằng notebook `geometry.py`, không phải notebook tune baseline. Chỉ lấy khi chủ repo báo code đã xong và đã kiểm. Ô E12 ngắn và trả lời góp ý người hướng dẫn, nên đứng đầu bể; ô E12 FB15k-237-IMG đứng sau các ô baseline FB15k-237-IMG để không tranh cùng bộ dữ liệu.
+
+| Thứ tự | Ô | Giờ GPU (ước lượng) | Sandbox nhận |
+|---|---|---|---|
+| 1 | E12 Spatial-VRD: `rgb_only`, `depth_alone_stats` (tune + 3 seed) | 3–5 | |
+| 2 | E12 MKG-Y: `text_only` (tune + 1 seed) | 2–3 | |
+| 3 | MoMoK VRD-Trans dmean (ô baseline dài nhất, mỗi lần khoảng 8,5 giờ) | 75–120 | |
+| 4 | SNAG VRD-Trans control | 10–60 | |
+| 5 | SNAG VRD-Trans dmean | 10–65 | |
+| 6 | E12 FB15k-237-IMG: `rgb_only` (tune + 3 seed); sau khi các ô baseline FB15k-237-IMG xong | khoảng 7 | |
+| 7 | E12 FB15K-237-ind: `text_only` (1 seed); chỉ khi điều kiện mục 6.3 của thiết kế xảy ra | khoảng 5 | |
+| 8 | E13 KGC trên Spatial-VRD và VRD-Trans; chỉ khi probe qua cổng (mục 7 của thiết kế) | 6–16 | |
 
 ## 7. Ước lượng tổng
 
@@ -100,8 +107,10 @@ Tính lại 05/12/2026 từ B đã ghi, thời gian đo trên Molab và các l�
 | A2 (NativE cố định) | 55–95 |
 | B1 (SNAG cố định; MKG-Y đã xong) | 70–120 |
 | B2 (lần `author` SNAG VRD-Trans + NativE VRD-Trans) | 115–185 |
-| Bể chung | 95–245 |
-| **Tổng** | **khoảng 420–800** |
+| Bể chung: ô baseline | 95–245 |
+| Bể chung: E12 (không tính FB15K-237-ind) | 12–15 |
+| Bể chung: E12 FB15K-237-ind, E13 KGC (có điều kiện) | 0–21 |
+| **Tổng** | **khoảng 430–835** |
 
 - Chia đều cho 4 sandbox: khoảng 100–200 giờ mỗi sandbox. Chạy liên tục thì mất 4–8,5 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2,5 tuần.
 - Khoảng rộng nhất là SNAG VRD-Trans (chưa có B) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).

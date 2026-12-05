@@ -30,12 +30,16 @@ VARIANTS = {
     "depth_stats_no_text": dict(use_depth=False, missing_mode="learned_mask", drop_modalities=("text",)),
     "fixed_no_rgb": dict(use_depth=True, fusion_mode="fixed", missing_mode="learned_mask", drop_modalities=("rgb",)),
     "fixed_no_text": dict(use_depth=True, fusion_mode="fixed", missing_mode="learned_mask", drop_modalities=("text",)),
+    # E12 (05/12/2026): the missing coalitions of the modality Shapley values on the scene graphs (RGB alone, the
+    # depth numbers alone), same mechanism as E7.
+    "rgb_only": dict(use_depth=False, missing_mode="learned_mask", drop_modalities=("text",)),
+    "depth_alone_stats": dict(use_depth=False, missing_mode="learned_mask", drop_modalities=("rgb", "text")),
 }
 
 # Variants that decide the depth statistics themselves; every other variant uses them exactly when it uses the
 # depth map. (Not a model keyword: the statistics enter as the depth_stats_dim option.)
 VARIANT_DEPTH_STATS = {"depth_map_only": False, "depth_stats_only": True, "depth_stats_no_rgb": True,
-                       "depth_stats_no_text": True}
+                       "depth_stats_no_text": True, "depth_alone_stats": True}
 
 # Development options (P2.8), all off by default.
 OPTIONS = ("rel_gate", "input_norm", "depth_dropout", "text_proj", "depth_stats_dim")

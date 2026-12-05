@@ -37,6 +37,14 @@ E7_CELLS = {
     "FB15k-237-IMG": ("fixed_no_rgb", "fixed_no_text", "text_only"),
     "Spatial-VRD": ("depth_stats_no_rgb", "depth_stats_no_text", "text_only"),
 }
+# E12 modality share (docs/superpowers/specs/2026-12-05-e12-e13-advisor-design.md 4.1): the coalitions E7 lacks for
+# the Shapley values on Spatial-VRD, RGB alone on FB15k-237-IMG (no Shapley there), and the text-only floor on MKG-Y;
+# tuned like E7 (geometry-tune). FB15K-237-ind text_only only if the condition of spec 6.3 happens (not listed).
+E12_CELLS = {
+    "Spatial-VRD": ("rgb_only", "depth_alone_stats"),
+    "FB15k-237-IMG": ("rgb_only",),
+    "MKG-Y": ("text_only",),
+}
 # E11 depth model (docs/superpowers/specs/2026-12-01-e11-depth-estimator-design.md 5.2): the same cells with Depth
 # Anything V2 instead of ZipDepth; tuned in geometry-e11/<dataset>/<cell>/, tables in geometry-e11/<dataset>/
 E11_CELLS = {
@@ -47,10 +55,10 @@ E11_CELLS = {
 E11_VARIANT = {"fixed_dav2": "fixed", "dav2_stats": "depth_stats_only", "dav2_box_grid9": "depth_stats_only"}
 E11_TABLES = {"stats": "ent_depth_stats_dav2.pt", "emb": "ent_depth_emb_dav2.pt"}
 CELLS = {
-    "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"],
+    "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"] + E12_CELLS["FB15k-237-IMG"],
     "FB15K-237-ind": MMKG_CELLS,
-    "MKG-Y": MMKG_CELLS,
-    "Spatial-VRD": VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"],
+    "MKG-Y": MMKG_CELLS + E12_CELLS["MKG-Y"],
+    "Spatial-VRD": VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"] + E12_CELLS["Spatial-VRD"],
     "Spatial-VRD-Trans": VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"],
     "Spatial-VG": ("no_depth", "fixed", "depth_stats_only"),
 }
@@ -68,6 +76,17 @@ BOX_CELLS = ("box", "box_grid9")
 BOXNORM_CELL = "boxnorm"
 TABLE_VARIANT = "depth_stats_only"   # the model of the box and boxnorm cells (E2, E2b)
 RECORD = "e3_cell.json"
+
+
+def ablation_cells(dataset):
+    """The modality-ablation cells (E7, then E12) of a dataset, tuned in geometry-tune/<dataset>."""
+    return tuple(E7_CELLS.get(dataset, ())) + tuple(c for c in E12_CELLS.get(dataset, ())
+                                                    if c not in E7_CELLS.get(dataset, ()))
+
+
+def ablation_names():
+    """Every modality-ablation variant name (E7, E12), whatever the dataset."""
+    return {c for d in (E7_CELLS, E12_CELLS) for cs in d.values() for c in cs}
 
 
 def cells(model="geometry"):

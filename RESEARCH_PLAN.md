@@ -1,6 +1,6 @@
 # Kế Hoạch Nghiên Cứu & Danh Sách Công Việc
 
-**Cập nhật:** 04/12/2026 (E11 FB15k-237-IMG 3 seed: C2 đứng được với DAV2; tune baseline bắt đầu trên Molab, tiến độ ở P4.0; B của MoMoK VRD-Trans, SNAG MKG-Y và FB15k-237-IMG; bảng giờ GPU tính lại; 03/12: E7 FB15k-237-IMG, Feature-TransE E3 Spatial-VRD và VRD-Trans, MoMoK lần 5–6, E11 FB tune; 02/12: E11 hai bộ VRD, E7 Spatial-VRD; trước đó 29/11: P6.0 sửa theo góp ý người hướng dẫn, thêm E6 trước / sau, E7, E8, E9). **Dữ liệu:** v0 (tag `v0` trên HF, mục P0). Mọi thí nghiệm chạy trên dữ liệu v0 và theo giao thức ở mục 4.
+**Cập nhật:** 05/12/2026 (góp ý người hướng dẫn 05/12, thêm E12 phần đóng góp của từng modality và E13 thông tin 3D, P6.0); 04/12/2026 (E11 FB15k-237-IMG 3 seed: C2 đứng được với DAV2; tune baseline bắt đầu trên Molab, tiến độ ở P4.0; B của MoMoK VRD-Trans, SNAG MKG-Y và FB15k-237-IMG; bảng giờ GPU tính lại; 03/12: E7 FB15k-237-IMG, Feature-TransE E3 Spatial-VRD và VRD-Trans, MoMoK lần 5–6, E11 FB tune; 02/12: E11 hai bộ VRD, E7 Spatial-VRD; trước đó 29/11: P6.0 sửa theo góp ý người hướng dẫn, thêm E6 trước / sau, E7, E8, E9). **Dữ liệu:** v0 (tag `v0` trên HF, mục P0). Mọi thí nghiệm chạy trên dữ liệu v0 và theo giao thức ở mục 4.
 
 ---
 
@@ -1251,6 +1251,13 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
     7. Bài phân tích phải đi từ một quan sát và đào sâu đến cùng; phân tích lệch trọng tâm, thiếu, hoặc một claim sai là
        đủ bị loại, dù kết quả tốt đến đâu. Mô hình không hơn đối thủ, nên giá trị của bài nằm ở độ sâu và độ chắc của phân
        tích.
+  - **Góp ý người hướng dẫn (05/12/2026, sau khi đọc báo cáo tiến độ):**
+    1. Kết quả trên scene graph tốt, nhưng phải tách phần đóng góp: bao nhiêu % kết quả đến từ RGB, bao nhiêu % từ depth.
+    2. Lỗ hổng: depth có vẻ giúp khi hai vật cùng độ sâu (E10), không phải nhờ quan hệ 3D giữa hai vật. Thứ tự theo độ sâu
+       (`depth_stats`) giúp còn vector depth thì không; còn thông tin 3D khác như intrinsics, extrinsics thì sao?
+    3. Trên FB15k-237-IMG text giúp còn RGB và depth không (E7), mà depth lấy từ RGB: dễ bị hỏi depth có quan trọng không
+       hay chỉ làm phức tạp thêm.
+    Trả lời bằng E12 (ý 1, 3) và E13 (ý 2), duyệt 05/12/2026.
   - **Chuỗi phân tích chính (sửa 29/11/2026):** mỗi mắt xích chặn câu phản biện tự nhiên nhất của mắt xích trước.
     1. **Quan sát:** depth chỉ giúp khi các thực thể có chung một không gian nhìn (MMSG), không giúp MMKG (C2, Δdepth trên
        6 bộ, E3).
@@ -1778,10 +1785,23 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         `fixed_dav2` − `no_depth` **+0,0011 "bằng"** (theo seed +0,0023 / +0,0012 / −0,0002). Theo luật mục 6.4 của thiết
         kế: **C2 đứng được với hai mô hình depth** trên FB15k-237-IMG. Vẫn ghi kèm giới hạn của E3: đối chứng che ảnh trên
         bộ này không sạch (Δ_mask +0,0215), nên "bằng" trên test đầy đủ phải đọc so với Δ_mask.
+    - **E12. Phần đóng góp của từng modality** (thêm 05/12/2026 theo góp ý ý 1 và 3, người dùng duyệt). Thiết kế:
+      `docs/superpowers/specs/2026-12-05-e12-e13-advisor-design.md`. Giá trị Shapley của text, RGB, depth trên Spatial-VRD
+      (MRR chính, MRR trong ảnh, MRR đoán quan hệ; theo truy vấn, bootstrap), cần hai ô mới `rgb_only`, `depth_alone_stats`
+      (3 seed). FB15k-237-IMG: chỉ ô `rgb_only` (3 seed) cho cặp `fixed_no_text` − `rgb_only`, không tính Shapley. MKG-Y:
+      `text_only` (1 seed) cho câu "mô hình có dùng ảnh trên MMKG không"; FB15K-237-ind `text_only` chỉ khi cả FB15k-237-IMG
+      và MKG-Y đều không "có" (điều kiện đặt trước). Khoảng 12–15 giờ GPU (thêm khoảng 5 giờ nếu chạy FB15K-237-ind).
+      Trạng thái (05/12/2026): biến thể `rgb_only`, `depth_alone_stats` và ô E12 đã có code và test, chạy được trên
+      Molab (ô tune của notebook); còn `scripts/e12_summary.py`.
+    - **E13. Thông tin 3D và độ mịn của số độ sâu** (thêm 05/12/2026 theo góp ý ý 2, người dùng duyệt; cùng thiết kế).
+      UniDepthV2 (depth theo mét, intrinsics) và GeoCalib (hướng trọng lực) trên Spatial-VRD; bảng `m_grid9`, `geo3d_cam`,
+      `geo3d_grav`; lưới n × n (n = 1–5) để trả lời "9 số đã đủ chưa". Probe trên valid trước; KGC chỉ khi qua cổng đặt trước
+      (front ≥ +0,02 hoặc rel52 ≥ +0,005, cả 3 seed dương). Không chạy Spatial-VG. Mô hình chính giữ 9 số dù kết quả ra sao.
+      Trạng thái: chưa bắt đầu.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →
-    E9 (xong 01/12) (laptop; duyệt 29/11/2026), E7 (xong 03/12) và E11 (xong 04/12) trên Molab song song (E11 duyệt 01/12/2026) → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
+    E9 (xong 01/12) (laptop; duyệt 29/11/2026), E7 (xong 03/12) và E11 (xong 04/12) trên Molab song song (E11 duyệt 01/12/2026) → E12, E13 (duyệt 05/12/2026; ô E12 đứng đầu bể chung Molab) → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
     duyệt, rồi mới code.
   - **Phương án nếu depth hầu như không có ích (29/11/2026):** bài vẫn viết được như bài phân tích có kết quả phần lớn âm,
     hoặc bài benchmark (ba bộ MMSG, giao thức, C1 / C5 không phụ thuộc depth). Điều kiện: phần âm khó bác bỏ (tune riêng,

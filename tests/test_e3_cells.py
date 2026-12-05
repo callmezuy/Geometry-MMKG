@@ -34,13 +34,16 @@ def _grid(root, variant, best, best_mrr=0.30, tag="inorm-ddrop0.3-tproj-dstat"):
 
 def test_cells_and_seeds():
     # 59 E3 runs + E7 (3 cells x 3 seeds on FB15k-237-IMG and Spatial-VRD) + E11 (1 + 2 + 2 cells x 3 seeds)
-    assert sum(len(e3.CELLS[d]) * len(e3.SEEDS[d]) for d in e3.CELLS) == 59 + 18 + 15
+    # + E12 (2 cells x 3 seeds on Spatial-VRD, 1 x 3 on FB15k-237-IMG, 1 x 1 on MKG-Y)
+    assert sum(len(e3.CELLS[d]) * len(e3.SEEDS[d]) for d in e3.CELLS) == 59 + 18 + 15 + 10
     assert set(e3.CELLS) == set(e3.SEEDS)
     assert e3.SEEDS["MKG-Y"] == (42,) and e3.SEEDS["Spatial-VG"] == (42,) and e3.SEEDS["Spatial-VRD"] == (42, 43, 44)
     assert e3.CELLS["FB15k-237-IMG"] == ("no_depth", "fixed", "fixed_no_rgb", "fixed_no_text", "text_only",
-                                         "fixed_dav2")
+                                         "fixed_dav2", "rgb_only")
     assert e3.CELLS["Spatial-VRD"][7:10] == ("depth_stats_no_rgb", "depth_stats_no_text", "text_only")
-    assert e3.CELLS["Spatial-VRD"][-2:] == e3.CELLS["Spatial-VRD-Trans"][-2:] == ("dav2_stats", "dav2_box_grid9")
+    assert e3.CELLS["Spatial-VRD"][10:12] == e3.CELLS["Spatial-VRD-Trans"][-2:] == ("dav2_stats", "dav2_box_grid9")
+    assert e3.CELLS["Spatial-VRD"][-2:] == ("rgb_only", "depth_alone_stats")
+    assert e3.CELLS["MKG-Y"] == ("no_depth", "fixed", "text_only")
     assert e3.CELLS["FB15K-237-ind"] == ("no_depth", "fixed")
     for ds, cells in e3.E7_CELLS.items():
         for c in cells:
