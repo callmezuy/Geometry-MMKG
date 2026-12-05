@@ -29,6 +29,7 @@ from collections import defaultdict
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # core/
 import e3_summary as es  # noqa: E402
 import e7_summary as e7  # noqa: E402
 

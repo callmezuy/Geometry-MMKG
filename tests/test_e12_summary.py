@@ -240,6 +240,23 @@ def test_vrd_shapley_from_the_cells():
         assert "Shapley" in md
 
 
+def test_command_line_run_from_another_folder():
+    """The script imports core/ itself: run as `python scripts/e12_summary.py` in a fresh process, from a folder that
+    is not Code/, it writes the summary files."""
+    import subprocess
+    with tempfile.TemporaryDirectory() as tmp:
+        root, data_root = os.path.join(tmp, "e3"), os.path.join(tmp, "data")
+        _vrd_cells(root, data_root)
+        out = os.path.join(tmp, "e12")
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "e12_summary.py"), "--root", root,
+                            "--data", data_root, "--n-boot", "20", "--out", out], cwd=tmp, env=env,
+                           capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, r.stderr[-2000:]
+        assert "Shapley" in open(out + ".md", encoding="utf-8").read()
+        assert json.load(open(out + ".json", encoding="utf-8"))[VRD]["shapley"] is not None
+
+
 def test_vrd_incomplete_without_a_coalition():
     with tempfile.TemporaryDirectory() as tmp:
         root, data_root = os.path.join(tmp, "e3"), os.path.join(tmp, "data")
