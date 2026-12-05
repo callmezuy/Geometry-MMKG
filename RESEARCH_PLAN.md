@@ -1120,51 +1120,69 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       - **SNAG FB15k-237-IMG 2000 (04/12/2026).** Lần config gốc: trần 4000, dừng sớm ở epoch 2500, chạy 5,6 giờ. Valid
         tốt nhất 0,33459 ở epoch 1500, nên ngưỡng E là 0,33259. Epoch 600 có 0,33124, dưới ngưỡng; epoch 700 có 0,33266,
         đạt. Vậy **E = 700**, B ≥ 1050, và **B = 2000**. Lần này được dùng lại làm điểm config gốc (tốt nhất 1500 ≤ B).
-    - **Chưa biết:** NativE MKG-Y, VRD-Trans (lần config gốc 1000 epoch đang chạy); SNAG VRD-Trans (lần config gốc chưa xong).
-    - **Tiến độ tune (05/12/2026, từ bản ghi trên HF `<baseline>-tune/`, `scripts/baseline_tune_summary.py`; chỉ là số
-      tạm, chưa có ô nào chọn xong):**
+      - **NativE MKG-Y 500 (05/12/2026).** Lần config gốc: 1000 epoch, 0,65 giờ. Valid tốt nhất 0,36639 ở epoch 850, nên
+        ngưỡng E là 0,36439. Epoch 100 có 0,36397, dưới ngưỡng; epoch 150 có 0,36531, đạt. Vậy **E = 150**, B ≥ 225, và
+        **B = 500**. Từ epoch 150 đường valid gần như phẳng (0,3637–0,3664). Epoch tốt nhất 850 > B nên lần này **không**
+        dùng lại được; `base` chạy lại điểm config gốc ở 500 epoch.
+      - **NativE VRD-Trans 1000 (05/12/2026).** Lần config gốc: 1000 epoch, 4,3 giờ. Valid tốt nhất 0,37679 ở epoch 500, nên
+        ngưỡng E là 0,37479. Epoch 400 có 0,37408, dưới ngưỡng; epoch 450 có 0,37669, đạt. Vậy **E = 450**, B ≥ 675, và
+        **B = 1000**. Lần này được dùng lại làm điểm config gốc của Control (tốt nhất 500 ≤ B).
+    - **Chưa biết:** SNAG VRD-Trans (lần config gốc 8000 epoch chưa chạy).
+    - **Tiến độ tune (05/12/2026 khoảng 20:40 giờ Việt Nam, từ bản ghi trên HF `<baseline>-tune/` và `<baseline>-e3/`; số
+      tạm trừ hai ô SNAG MKG-Y đã chọn xong):**
 
-      | Ô | Lần `base` đã xong | Tốt nhất tới giờ (valid MRR, epoch tốt nhất) | Việc còn lại |
+      | Ô | Lần `base` đã xong | Tốt nhất tới giờ (valid MRR, epoch tốt nhất / số epoch) | Việc còn lại |
       |---|---|---|---|
-      | MoMoK FB15k-237-IMG Control | 5 / 5 (lần 3 dùng lại làm điểm config gốc) | lr 1,5e-4 / mu 1e-3: 0,3637, epoch 1000 / 1000 | Điểm biên lr 5e-5 và mu 1e-2; chạy lại 2000 epoch theo luật hội tụ (epoch tốt nhất ở cuối) |
-      | MoMoK FB15k-237-IMG +D mean | 4 / 6 | lr 1,5e-4 / mu 1e-3: 0,3637, epoch 1000 / 1000 | lr 1,5e-3 × mu 1e-4, 1e-3 |
-      | MoMoK MKG-Y Control, +D mean | 0 / 5, 0 / 6 (lần 5 dùng lại làm điểm config gốc của Control) | Control config gốc 0,3492 | Cả lưới |
-      | NativE FB15k-237-IMG Control | 4 / 6 | lr 3e-5 / margin 8: 0,3511, epoch 500 / 500 | lr 3e-4 × margin 4, 8 |
-      | NativE FB15k-237-IMG +D mean | 0 / 6 | | Cả lưới |
-      | SNAG FB15k-237-IMG, MKG-Y Control | 0 (chỉ có lần config gốc) | FB15k-237-IMG 0,3346; MKG-Y 0,3737 | Cả lưới |
-      | NativE MKG-Y, VRD-Trans; SNAG VRD-Trans | chưa có lần config gốc | | `author` rồi ghi B |
+      | SNAG MKG-Y Control | **xong** (lưới + điểm biên lr 1e-4 / margin 6 + `test`) | config gốc lr 1e-4 / margin 12: 0,3737, 1400 / 2000 | không (MKG-Y không có `formal`) |
+      | SNAG MKG-Y +D mean | **xong** (lưới + 2 điểm biên + `test`) | lr 3e-4 / margin 12: 0,3669, 800 / 2000 | không |
+      | MoMoK FB15k-237-IMG Control | 5 / 5 | lr 1,5e-4 / mu 1e-3: 0,3637, 1000 / 1000 | `edge`, `converge`, `test`, `formal` |
+      | MoMoK FB15k-237-IMG +D mean | 6 / 6 | lr 1,5e-3 / mu 1e-4: 0,3638, 700 / 1000 | như trên |
+      | MoMoK MKG-Y Control | 5 / 5 | lr 1,5e-4 / mu 1e-4: 0,3513, 3700 / 4000 | như trên, trừ `formal` |
+      | MoMoK MKG-Y +D mean | 1 / 6 | lr 1,5e-4 / mu 1e-4: 0,3525, 3700 / 4000 | 5 điểm lưới |
+      | NativE FB15k-237-IMG Control | 6 / 6 | lr 3e-5 / margin 8: 0,3511, 500 / 500 | `edge`, `converge`, `test`, `formal` |
+      | NativE FB15k-237-IMG +D mean | 0 / 6 | | cả lưới |
+      | NativE MKG-Y Control, +D mean | 0 / 6, 0 / 6 (B vừa có) | config gốc 1000 epoch: 0,3664 | cả lưới |
+      | NativE VRD-Trans Control, +D mean, +Dstat | 0 / 5, 0 / 6, 0 / 6 (B vừa có) | config gốc: 0,3768 | cả lưới |
+      | SNAG FB15k-237-IMG Control, +D mean | 0 / 5, 0 / 6 | config gốc 0,3346 | cả lưới |
+      | SNAG VRD-Trans; MoMoK VRD-Trans | chưa chạy | MoMoK config gốc 0,3423 | SNAG: `author` (8000 epoch) rồi ghi B |
 
+      - **SNAG MKG-Y, test (1 seed, seed 42; số đọc từ file hạng, trung bình hạng đầu và đuôi):** Control 0,3981, +D mean
+        0,3900, chênh **−0,0081**. Chưa đọc theo luật E3 (mức nhiễu P2.8 khoảng 0,001–0,003); đọc khi có đủ các ô.
+      - MoMoK MKG-Y lr 1,5e-3 / mu 1e-3 không học được (valid 0,0335). Hai điểm tốt nhất của MoMoK MKG-Y có epoch tốt nhất
+        3700 / 4000, tức trong 10% cuối, nên `converge` sẽ chạy lại ở 8000 epoch (khoảng 2,2 giờ).
       - MoMoK FB15k-237-IMG Control: hai điểm đầu gần như bằng nhau (lr 1,5e-4 / mu 1e-3 0,36369, lr 5e-4 / mu 1e-3
         0,36365, cách 0,00004). Lựa chọn cuối sau điểm biên và lần chạy lại vẫn có thể đổi.
-      - NativE FB15k-237-IMG Control: lr 1e-4 / margin 8 được 0,3484; điểm config gốc (lr 1e-4 / margin 4, chạy lại ở 500
-        epoch) 0,3403. Margin 8 hơn margin 4 ở cả hai lr đã chạy.
-      - Từ khoảng 21:30–01:00 ngày 04–05/12 (giờ Việt Nam) không sandbox nào đưa kết quả mới lên HF; B1 chưa có lần `base`
-        nào, B2 chưa có lần `author` nào. Đang kiểm `progress.txt` từng sandbox.
+      - NativE FB15k-237-IMG Control: margin 8 hơn margin 4 ở lr 3e-5 và 1e-4; lr 3e-4 kém nhất ở cả hai margin. Điểm tốt
+        nhất có epoch tốt nhất 500 / 500 nên `edge` (margin 16, lr 1e-5) và `converge` (1000 epoch) sẽ chạy.
+      - Đêm 04–05/12 (khoảng 01:00–14:00 giờ Việt Nam) không sandbox nào đưa kết quả mới lên HF; từ khoảng 14:00 tất cả
+        chạy lại.
       - Thời gian đo trên Molab, mỗi lần ở B: MoMoK FB15k-237-IMG 1,7 giờ; NativE FB15k-237-IMG 4,0 giờ (chấm valid
         từng câu); lần config gốc SNAG FB15k-237-IMG 5,6 giờ (dừng sớm ở epoch 2500). Khớp bảng giờ dưới.
     - **Thứ tự chạy trên Molab:** `smoke` → `reuse-check` (chỉ NativE FB15k-237-IMG) → `author` → ghi B → `base` → `edge` → `converge` → `test` → `formal` (chi tiết trong `CONTRIBUTING.md`). Mỗi lần chạy ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
-    - **Bảng giờ GPU còn lại (tính lại 04/12/2026 từ B đã ghi và thời gian đo trên Molab; thay bảng ước lượng 03/12/2026 theo thiết kế mục 5.10, bảng đó ghi 345–545 giờ):**
-      - Mỗi ô tính: số lần `base` còn lại (5 nếu lần config gốc được dùng lại, 6 nếu không, trừ các lần đã có trên HF) + điểm biên + chạy lại theo luật hội tụ + `formal` (chỉ FB15k-237-IMG và VRD-Trans). Không tính `test` (chỉ chấm).
+    - **Bảng giờ GPU còn lại (tính lại 05/12/2026 từ B đã ghi, thời gian đo trên Molab và các lần đã có trên HF; thay bảng
+      04/12/2026 (390–810 giờ) và bảng ước lượng 03/12/2026 theo thiết kế mục 5.10 (345–545 giờ)):**
+      - Mỗi ô tính: số lần `base` còn lại + điểm biên + chạy lại theo luật hội tụ + `formal` (chỉ FB15k-237-IMG và VRD-Trans). Không tính `test` (chỉ chấm).
       - **Thấp:** 1 điểm biên, không chạy lại, `formal` 2 lần ở B. **Cao:** 2 điểm biên, chạy lại một lần ở 2B, `formal` 2 lần ở 2B.
-      - Lần config gốc NativE MKG-Y, VRD-Trans (1000 epoch) dùng lại làm điểm config gốc nếu B ≥ epoch tốt nhất; bảng tính theo trường hợp đó.
 
       | Baseline | Bộ dữ liệu | B | Giờ mỗi lần ở B | Số ô | Giờ còn lại |
       |---|---|---|---|---|---|
-      | MoMoK | FB15k-237-IMG | 1000 | 1,7 (đo, lần tune) | 2 | 19–36 |
-      | MoMoK | MKG-Y | 4000 | khoảng 1,2 (lần 5: khoảng 1 giây/epoch) | 2 | 16–23 |
+      | MoMoK | FB15k-237-IMG | 1000 | 1,7 (đo) | 2 | 10–27 |
+      | MoMoK | MKG-Y | 4000 | 1,1 (đo) | 2 | 8–14 |
       | MoMoK | VRD-Trans | 2000 | khoảng 8,5 (lần 6) | 2 | 145–230 |
-      | NativE | FB15k-237-IMG | 500 | 4,0 (đo, lần tune) | 2 | 60–100 |
-      | NativE | MKG-Y | chưa biết (đoán 500–1000) | 0,35–0,7 (suy) | 2 | 5–13 |
-      | NativE | VRD-Trans | chưa biết (đoán 500–1000) | 1,7–3,3 (suy) | 3 | 44–135 |
+      | NativE | FB15k-237-IMG | 500 | 4,0 (đo) | 2 | 48–88 |
+      | NativE | MKG-Y | 500 | khoảng 0,33 (lần config gốc: 0,65 giờ / 1000 epoch) | 2 | 5–7 |
+      | NativE | VRD-Trans | 1000 | 4,3 (đo, lần config gốc) | 3 | 112–176 |
       | SNAG | FB15k-237-IMG | 2000 | 4,0–4,5 (lần config gốc: 8 giây/epoch tính cả valid) | 2 | 68–122 |
-      | SNAG | MKG-Y | 2000 | 0,4 (đo, lần config gốc) | 2 | 5–8 |
+      | SNAG | MKG-Y | 2000 | 0,4 (đo) | 2 | xong |
       | SNAG | VRD-Trans | chưa biết (đoán 1000–4000) | 1,2–4,7 (suy; 9,3 nếu B = 8000) | 2 | 20–127 |
-      | Lần config gốc còn thiếu | NativE MKG-Y, VRD-Trans (đang chạy); SNAG VRD-Trans (8000 epoch) | | | | 9–13 |
-      | **Tổng** | | | | 19 | **khoảng 390–810** |
+      | Lần config gốc còn thiếu | SNAG VRD-Trans (8000 epoch, dừng sớm) | | | | 5–9 |
+      | **Tổng** | | | | 19 | **khoảng 420–800** |
 
-      - Cao hơn bảng cũ chủ yếu vì: MoMoK VRD-Trans giữ B = 2000 (8,5 giờ mỗi lần, bảng cũ tính cả khả năng B = 1000); NativE FB15k-237-IMG đo được 4 giờ mỗi lần ở 500 epoch (chấm valid từng câu); SNAG FB15k-237-IMG 4–4,5 giờ mỗi lần; cận cao nay tính cả chạy lại theo luật hội tụ và `formal` ở 2B.
-      - Riêng MoMoK VRD-Trans chiếm khoảng 30–37% tổng. Chia theo sandbox: `docs/molab-baseline-tune-split.md` mục 7.
-      - Tính lại khi có B của NativE MKG-Y, VRD-Trans và SNAG VRD-Trans.
+      - So với bảng 04/12: khoảng 40 giờ đã chạy xong, nhưng NativE VRD-Trans tăng từ 44–135 lên 112–176, vì lần config gốc
+        đo được 4,3 giờ mỗi 1000 epoch (ước lượng cũ 3,3 giờ) và B = 1000.
+      - Hai phần lớn nhất: MoMoK VRD-Trans (khoảng 30–35% tổng) và NativE VRD-Trans (khoảng 22–27%). Chia theo sandbox:
+        `docs/molab-baseline-tune-split.md` mục 7.
+      - Tính lại khi có B của SNAG VRD-Trans.
   - **CMR: không chốt ngân sách epoch (27/11/2026).** Giữ config gốc (tối đa 50 epoch, dừng sớm sau 3 epoch valid không tăng), vì:
     - Cả hai lần chạy ở P3.7 dừng sớm xa mốc 50 (FB15K-237-ind: epoch tốt nhất 28, dừng sau 32; Spatial-VRD: 27, dừng sau 31), tức đã hội tụ.
     - lr giảm tuyến tính theo tổng số bước của 50 epoch (`get_linear_schedule_with_warmup`, `num_training_steps = epochs × số bước`), nên đổi số epoch là đổi lịch lr, không còn là config gốc.

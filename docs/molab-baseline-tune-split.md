@@ -92,17 +92,18 @@ Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo lu�
 
 ## 7. Ước lượng tổng
 
-Tính lại 04/12/2026 từ B đã ghi, thời gian đo trên Molab và các lần đã có trên HF. Chi tiết từng (baseline, bộ dữ liệu) và cách tính thấp / cao: bảng giờ GPU ở P4.0.
+Tính lại 05/12/2026 từ B đã ghi, thời gian đo trên Molab và các lần đã có trên HF. Chi tiết từng (baseline, bộ dữ liệu) và cách tính thấp / cao: bảng giờ GPU ở P4.0.
 
 | Phần | Giờ GPU còn lại |
 |---|---|
-| A1 (MoMoK cố định) | 100–170 |
-| A2 (NativE cố định) | 65–115 |
-| B1 (SNAG cố định) | 75–130 |
-| B2 (lần `author` + NativE VRD-Trans) | 55–150 |
+| A1 (MoMoK cố định) | 85–150 |
+| A2 (NativE cố định) | 55–95 |
+| B1 (SNAG cố định; MKG-Y đã xong) | 70–120 |
+| B2 (lần `author` SNAG VRD-Trans + NativE VRD-Trans) | 115–185 |
 | Bể chung | 95–245 |
-| **Tổng** | **khoảng 390–810** |
+| **Tổng** | **khoảng 420–800** |
 
 - Chia đều cho 4 sandbox: khoảng 100–200 giờ mỗi sandbox. Chạy liên tục thì mất 4–8,5 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2,5 tuần.
-- Khoảng rộng nhất là SNAG VRD-Trans và NativE VRD-Trans (chưa có B) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).
+- Khoảng rộng nhất là SNAG VRD-Trans (chưa có B) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).
+- B2 giờ nặng nhất (NativE VRD-Trans 4,3 giờ mỗi lần), A2 nhẹ nhất: A2 xong phần cố định thì lấy MoMoK VRD-Trans dmean ở bể chung.
 - Khi có đủ B, chủ repo tính lại bằng `--dry-run` rồi chia lại bể chung nếu cần.

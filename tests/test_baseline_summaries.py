@@ -77,6 +77,15 @@ def test_tune_summary_rerun_and_no_budget():
         put_record(root, rec(1e-4, 4, 1000, 0.41, 700))         # the doubled run exists and wins
         out = bts.summarize(root, "native", "FB15k-237-IMG", "control")
         assert out["rerun"] is None and out["chosen"]["epochs"] == 1000
+    saved = bt.BUDGETS.pop(("native", "MKG-Y"), None)          # pretend the budget of native / MKG-Y is unknown
+    try:
+        _no_budget_cell()
+    finally:
+        if saved is not None:
+            bt.BUDGETS[("native", "MKG-Y")] = saved
+
+
+def _no_budget_cell():
     with tempfile.TemporaryDirectory() as root:
         r = rec(1e-4, 4, 800, 0.4, 100, dataset="MKG-Y")
         put_record(root, r)
