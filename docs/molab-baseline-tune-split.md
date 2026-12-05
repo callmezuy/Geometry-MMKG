@@ -73,27 +73,36 @@ Mỗi sandbox chạy hết các ô của mình theo đúng thứ tự `base` →
 - `formal` (seed 43, 44) chỉ có ở FB15k-237-IMG và VRD-Trans. Ô MKG-Y dừng ở `test`.
 - Xong mỗi ô (có `cell.json`, và xong `formal` nếu ô có bước này) thì báo chủ repo.
 
-| Sandbox | Ô cố định (theo thứ tự) | Bắt đầu | Giờ GPU (ước lượng) |
+| Sandbox | Ô cố định (theo thứ tự) | Bắt đầu | Giờ GPU còn lại (ước lượng 04/12/2026) |
 |---|---|---|---|
-| A1 | MoMoK FB15k-237-IMG + MKG-Y × control, dmean (bấm chung) → MoMoK VRD-Trans control | sau lần 7; ô VRD-Trans sau khi có B | 95–135 |
-| A2 | NativE FB15k-237-IMG × control, dmean → NativE MKG-Y × control, dmean | sau `reuse-check`; MKG-Y sau khi có B | 80–110 |
-| B1 | SNAG MKG-Y × control, dmean → SNAG FB15k-237-IMG × control, dmean | sau khi có B | 85–165 |
-| B2 | NativE VRD-Trans × control, dmean, dstat | sau khi có B | 50–100 |
+| A1 | MoMoK FB15k-237-IMG + MKG-Y × control, dmean (bấm chung) → MoMoK VRD-Trans control | sau lần 7; ô VRD-Trans sau khi có B | 100–170 |
+| A2 | NativE FB15k-237-IMG × control, dmean → NativE MKG-Y × control, dmean | sau `reuse-check`; MKG-Y sau khi có B | 65–115 |
+| B1 | SNAG MKG-Y × control, dmean → SNAG FB15k-237-IMG × control, dmean | sau khi có B | 75–130 |
+| B2 | NativE VRD-Trans × control, dmean, dstat | sau khi có B | 55–150 (cả các lần `author`) |
 
 ## 6. Bể chung
 
-Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo luật 2. Thường B2 và A2 xong trước.
+Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo luật 2. Thường B2 và A2 xong trước. Lấy MoMoK VRD-Trans dmean trước: ô dài nhất (mỗi lần khoảng 8,5 giờ).
 
 | Ô | Giờ GPU (ước lượng) | Sandbox nhận |
 |---|---|---|
-| SNAG VRD-Trans control | 25–90 | |
-| SNAG VRD-Trans dmean | 25–90 | |
-| MoMoK VRD-Trans dmean | 45–85 | |
+| SNAG VRD-Trans control | 10–60 | |
+| SNAG VRD-Trans dmean | 10–65 | |
+| MoMoK VRD-Trans dmean | 75–120 | |
 
 ## 7. Ước lượng tổng
 
-- Các con số trên rất thô: thời gian mỗi lần chạy (P4.0) nhân với khoảng 8 lần mỗi ô, cộng 2 lần `formal`.
-- Hai khoảng rộng nhất là SNAG (chưa biết dừng sớm ở epoch nào) và MoMoK VRD-Trans (B là 1000 hay 2000, chờ lần 7).
-- Tổng khoảng **400–750 giờ GPU**, tức 100–190 giờ mỗi sandbox. Nếu chạy liên tục thì mất 4–8 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2 tuần.
-- Bảng giờ ở P4.0 (345–545 giờ) thấp hơn, chủ yếu do phần SNAG FB15k-237-IMG (7 giây/epoch).
-- Khi có đủ B và vài lần chạy thật, chủ repo tính lại bằng `--dry-run` rồi chia lại bể chung nếu cần.
+Tính lại 04/12/2026 từ B đã ghi, thời gian đo trên Molab và các lần đã có trên HF. Chi tiết từng (baseline, bộ dữ liệu) và cách tính thấp / cao: bảng giờ GPU ở P4.0.
+
+| Phần | Giờ GPU còn lại |
+|---|---|
+| A1 (MoMoK cố định) | 100–170 |
+| A2 (NativE cố định) | 65–115 |
+| B1 (SNAG cố định) | 75–130 |
+| B2 (lần `author` + NativE VRD-Trans) | 55–150 |
+| Bể chung | 95–245 |
+| **Tổng** | **khoảng 390–810** |
+
+- Chia đều cho 4 sandbox: khoảng 100–200 giờ mỗi sandbox. Chạy liên tục thì mất 4–8,5 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2,5 tuần.
+- Khoảng rộng nhất là SNAG VRD-Trans và NativE VRD-Trans (chưa có B) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).
+- Khi có đủ B, chủ repo tính lại bằng `--dry-run` rồi chia lại bể chung nếu cần.

@@ -1,6 +1,6 @@
 # Kế Hoạch Nghiên Cứu & Danh Sách Công Việc
 
-**Cập nhật:** 03/12/2026 (E7 FB15k-237-IMG, Feature-TransE E3 Spatial-VRD và VRD-Trans, MoMoK lần 5–6, E11 FB tune; 02/12: E11 hai bộ VRD, E7 Spatial-VRD; trước đó 29/11: P6.0 sửa theo góp ý người hướng dẫn, thêm E6 trước / sau, E7, E8, E9). **Dữ liệu:** v0 (tag `v0` trên HF, mục P0). Mọi thí nghiệm chạy trên dữ liệu v0 và theo giao thức ở mục 4.
+**Cập nhật:** 04/12/2026 (E11 FB15k-237-IMG 3 seed: C2 đứng được với DAV2; tune baseline bắt đầu trên Molab, tiến độ ở P4.0; B của MoMoK VRD-Trans, SNAG MKG-Y và FB15k-237-IMG; bảng giờ GPU tính lại; 03/12: E7 FB15k-237-IMG, Feature-TransE E3 Spatial-VRD và VRD-Trans, MoMoK lần 5–6, E11 FB tune; 02/12: E11 hai bộ VRD, E7 Spatial-VRD; trước đó 29/11: P6.0 sửa theo góp ý người hướng dẫn, thêm E6 trước / sau, E7, E8, E9). **Dữ liệu:** v0 (tag `v0` trên HF, mục P0). Mọi thí nghiệm chạy trên dữ liệu v0 và theo giao thức ở mục 4.
 
 ---
 
@@ -764,7 +764,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
 | 2 | **Mọi model chọn checkpoint theo valid MRR, chỉ đụng tới test một lần** | [x] code (P3.0a) |
 | 3 | Cùng giao thức đánh giá (filtered, head+tail, không ràng buộc type, luật bằng điểm: xem ghi chú dưới bảng) | [x] P1; [ ] luật bằng điểm thống nhất (dưới bảng; code NativE / SNAG xong 03/12/2026, chưa chạy trên Molab) |
 | 4 | Cùng feature (`ent_*_emb.pt`, 768 chiều) cho mọi model; ghi rõ là không dùng feature gốc của baseline | [x] dữ liệu; [ ] ghi trong bài |
-| 5 | Tuning siêu tham số với **cùng ngân sách** trên valid cho mọi model, kể cả GeometryMMKG; xuất phát từ config gốc của tác giả | [ ] code máy tune NativE / SNAG / MoMoK xong 03/12/2026 (P3.3, P3.6; luật ngân sách epoch B và B đã biết ở P4.0), chưa chạy trên Molab; chưa có ô nào tune xong |
+| 5 | Tuning siêu tham số với **cùng ngân sách** trên valid cho mọi model, kể cả GeometryMMKG; xuất phát từ config gốc của tác giả | [ ] code máy tune NativE / SNAG / MoMoK xong 03/12/2026 (P3.3, P3.6; luật ngân sách epoch B và B đã biết ở P4.0); đang chạy trên Molab từ 03/12/2026 (tiến độ ở P4.0); chưa có ô nào tune xong |
 | 6 | 3 seed cho các ô chính, báo mean ± std; Δ kèm khoảng tin cậy bootstrap | [ ] chạy chính thức seed 43, 44 của baseline nằm sau bước tune (P4.0); script tổng hợp `scripts/baseline_tune_summary.py` và `scripts/e5_summary.py` xong 03/12/2026, chưa có số |
 | 7 | Đặt tên phân biệt: `NativE` (gốc) / `NativE+D(mean)` / `NativE+Dstat` (depth đưa vào ô ảnh ở tầng dữ liệu); tương tự cho SNAG, MoMoK. `+D(concat)` bỏ từ 28/11/2026 (mục 3.2), chỉ còn ở các lần đã chạy. Feature-TransE có bốn tên: `Feature-TransE` (`no_depth`) / `+D` (vector depth, không 9 số) / `+D+Dstat` (vector depth và 9 số) / `+Dstat` (`depth_stats_only`); không gọi `depth` là `fixed`. Trên MMKG (FB15k-237-IMG, MKG-Y, FB15K-237-ind) `depth` = [text; RGB; depth] không có 9 số, tức `+D`. Trên MMSG `depth` = `+D+Dstat`, ô `+D` để trống; bảng MMSG xếp 2 × 2 theo đầu vào (hàng: có / không vector depth; cột: có / không 9 số), kèm chú thích: Feature-TransE nối đặc trưng rồi đưa qua MLP, không có bước gộp; ô +D+Dstat nhận cùng đầu vào với `fixed` nhưng không cùng cơ chế | [ ] |
 
@@ -1121,17 +1121,50 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         tốt nhất 0,33459 ở epoch 1500, nên ngưỡng E là 0,33259. Epoch 600 có 0,33124, dưới ngưỡng; epoch 700 có 0,33266,
         đạt. Vậy **E = 700**, B ≥ 1050, và **B = 2000**. Lần này được dùng lại làm điểm config gốc (tốt nhất 1500 ≤ B).
     - **Chưa biết:** NativE MKG-Y, VRD-Trans (lần config gốc 1000 epoch đang chạy); SNAG VRD-Trans (lần config gốc chưa xong).
+    - **Tiến độ tune (05/12/2026, từ bản ghi trên HF `<baseline>-tune/`, `scripts/baseline_tune_summary.py`; chỉ là số
+      tạm, chưa có ô nào chọn xong):**
+
+      | Ô | Lần `base` đã xong | Tốt nhất tới giờ (valid MRR, epoch tốt nhất) | Việc còn lại |
+      |---|---|---|---|
+      | MoMoK FB15k-237-IMG Control | 5 / 5 (lần 3 dùng lại làm điểm config gốc) | lr 1,5e-4 / mu 1e-3: 0,3637, epoch 1000 / 1000 | Điểm biên lr 5e-5 và mu 1e-2; chạy lại 2000 epoch theo luật hội tụ (epoch tốt nhất ở cuối) |
+      | MoMoK FB15k-237-IMG +D mean | 4 / 6 | lr 1,5e-4 / mu 1e-3: 0,3637, epoch 1000 / 1000 | lr 1,5e-3 × mu 1e-4, 1e-3 |
+      | MoMoK MKG-Y Control, +D mean | 0 / 5, 0 / 6 (lần 5 dùng lại làm điểm config gốc của Control) | Control config gốc 0,3492 | Cả lưới |
+      | NativE FB15k-237-IMG Control | 4 / 6 | lr 3e-5 / margin 8: 0,3511, epoch 500 / 500 | lr 3e-4 × margin 4, 8 |
+      | NativE FB15k-237-IMG +D mean | 0 / 6 | | Cả lưới |
+      | SNAG FB15k-237-IMG, MKG-Y Control | 0 (chỉ có lần config gốc) | FB15k-237-IMG 0,3346; MKG-Y 0,3737 | Cả lưới |
+      | NativE MKG-Y, VRD-Trans; SNAG VRD-Trans | chưa có lần config gốc | | `author` rồi ghi B |
+
+      - MoMoK FB15k-237-IMG Control: hai điểm đầu gần như bằng nhau (lr 1,5e-4 / mu 1e-3 0,36369, lr 5e-4 / mu 1e-3
+        0,36365, cách 0,00004). Lựa chọn cuối sau điểm biên và lần chạy lại vẫn có thể đổi.
+      - NativE FB15k-237-IMG Control: lr 1e-4 / margin 8 được 0,3484; điểm config gốc (lr 1e-4 / margin 4, chạy lại ở 500
+        epoch) 0,3403. Margin 8 hơn margin 4 ở cả hai lr đã chạy.
+      - Từ khoảng 21:30–01:00 ngày 04–05/12 (giờ Việt Nam) không sandbox nào đưa kết quả mới lên HF; B1 chưa có lần `base`
+        nào, B2 chưa có lần `author` nào. Đang kiểm `progress.txt` từng sandbox.
+      - Thời gian đo trên Molab, mỗi lần ở B: MoMoK FB15k-237-IMG 1,7 giờ; NativE FB15k-237-IMG 4,0 giờ (chấm valid
+        từng câu); lần config gốc SNAG FB15k-237-IMG 5,6 giờ (dừng sớm ở epoch 2500). Khớp bảng giờ dưới.
     - **Thứ tự chạy trên Molab:** `smoke` → `reuse-check` (chỉ NativE FB15k-237-IMG) → `author` → ghi B → `base` → `edge` → `converge` → `test` → `formal` (chi tiết trong `CONTRIBUTING.md`). Mỗi lần chạy ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
-    - **Bảng giờ GPU (ước lượng, giờ; thiết kế mục 5.10, chưa đo; mỗi ô khoảng 8 lần tune, chưa tính chạy lại theo luật hội tụ; thay bảng "Kế hoạch chạy" ở trên cho ba baseline này):**
+    - **Bảng giờ GPU còn lại (tính lại 04/12/2026 từ B đã ghi và thời gian đo trên Molab; thay bảng ước lượng 03/12/2026 theo thiết kế mục 5.10, bảng đó ghi 345–545 giờ):**
+      - Mỗi ô tính: số lần `base` còn lại (5 nếu lần config gốc được dùng lại, 6 nếu không, trừ các lần đã có trên HF) + điểm biên + chạy lại theo luật hội tụ + `formal` (chỉ FB15k-237-IMG và VRD-Trans). Không tính `test` (chỉ chấm).
+      - **Thấp:** 1 điểm biên, không chạy lại, `formal` 2 lần ở B. **Cao:** 2 điểm biên, chạy lại một lần ở 2B, `formal` 2 lần ở 2B.
+      - Lần config gốc NativE MKG-Y, VRD-Trans (1000 epoch) dùng lại làm điểm config gốc nếu B ≥ epoch tốt nhất; bảng tính theo trường hợp đó.
 
-      | Baseline | Config gốc còn thiếu | Tune | Chính thức (seed 43, 44) | Tổng |
-      |---|---|---|---|---|
-      | NativE | khoảng 4 | 100–145 | 25–35 | 130–185 |
-      | SNAG | khoảng 10–20 | 60–110 | 13–26 | 85–155 |
-      | MoMoK | 5 (lần 7) | 100–160 | 23–38 | 130–205 |
-      | **Tổng** | | | | **345–545 (khoảng 30–45 phiên Molab)** |
+      | Baseline | Bộ dữ liệu | B | Giờ mỗi lần ở B | Số ô | Giờ còn lại |
+      |---|---|---|---|---|---|
+      | MoMoK | FB15k-237-IMG | 1000 | 1,7 (đo, lần tune) | 2 | 19–36 |
+      | MoMoK | MKG-Y | 4000 | khoảng 1,2 (lần 5: khoảng 1 giây/epoch) | 2 | 16–23 |
+      | MoMoK | VRD-Trans | 2000 | khoảng 8,5 (lần 6) | 2 | 145–230 |
+      | NativE | FB15k-237-IMG | 500 | 4,0 (đo, lần tune) | 2 | 60–100 |
+      | NativE | MKG-Y | chưa biết (đoán 500–1000) | 0,35–0,7 (suy) | 2 | 5–13 |
+      | NativE | VRD-Trans | chưa biết (đoán 500–1000) | 1,7–3,3 (suy) | 3 | 44–135 |
+      | SNAG | FB15k-237-IMG | 2000 | 4,0–4,5 (lần config gốc: 8 giây/epoch tính cả valid) | 2 | 68–122 |
+      | SNAG | MKG-Y | 2000 | 0,4 (đo, lần config gốc) | 2 | 5–8 |
+      | SNAG | VRD-Trans | chưa biết (đoán 1000–4000) | 1,2–4,7 (suy; 9,3 nếu B = 8000) | 2 | 20–127 |
+      | Lần config gốc còn thiếu | NativE MKG-Y, VRD-Trans (đang chạy); SNAG VRD-Trans (8000 epoch) | | | | 9–13 |
+      | **Tổng** | | | | 19 | **khoảng 390–810** |
 
-      Tính lại sau khi có B thật và số đo trên Molab.
+      - Cao hơn bảng cũ chủ yếu vì: MoMoK VRD-Trans giữ B = 2000 (8,5 giờ mỗi lần, bảng cũ tính cả khả năng B = 1000); NativE FB15k-237-IMG đo được 4 giờ mỗi lần ở 500 epoch (chấm valid từng câu); SNAG FB15k-237-IMG 4–4,5 giờ mỗi lần; cận cao nay tính cả chạy lại theo luật hội tụ và `formal` ở 2B.
+      - Riêng MoMoK VRD-Trans chiếm khoảng 30–37% tổng. Chia theo sandbox: `docs/molab-baseline-tune-split.md` mục 7.
+      - Tính lại khi có B của NativE MKG-Y, VRD-Trans và SNAG VRD-Trans.
   - **CMR: không chốt ngân sách epoch (27/11/2026).** Giữ config gốc (tối đa 50 epoch, dừng sớm sau 3 epoch valid không tăng), vì:
     - Cả hai lần chạy ở P3.7 dừng sớm xa mốc 50 (FB15K-237-ind: epoch tốt nhất 28, dừng sau 32; Spatial-VRD: 27, dừng sau 31), tức đã hội tụ.
     - lr giảm tuyến tính theo tổng số bước của 50 epoch (`get_linear_schedule_with_warmup`, `num_training_steps = epochs × số bước`), nên đổi số epoch là đổi lịch lr, không còn là config gốc.
@@ -1241,7 +1274,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
     | # | Khẳng định | Bằng chứng | Trạng thái (28/11) |
     |---|---|---|---|
     | C1 | Mô hình MMKG có embedding theo ID thất bại trên MMSG inductive vì là mô hình transductive, không phải vì thiếu depth; mô hình dựa trên đặc trưng chạy được ở cả 4 ô | Baseline và mô hình đề xuất trên cả 4 ô; cặp VRD / VRD-Trans; cơ chế và ví dụ trực quan (E8) | Một phần (NativE: VRD MRR 0,0051, MR 20.449, H@1 = 0). Cơ chế (đối chiếu code NativE 29/11): thực thể = trộn attention của embedding ID (500 chiều, khởi tạo ngẫu nhiên), ảnh và text; mẫu âm lấy trên toàn bộ thực thể; thực thể không có triplet train thì ID không bao giờ được kéo về đúng chỗ, và lúc train mô hình đi đường tắt qua ID. **E8 (01/12/2026):** ví dụ trực quan trên MKG-Y "có" (MoMoK ngang GeometryMMKG khi mọi thực thể đã thấy, rơi xuống mức ngẫu nhiên khi có thực thể mới; D = +0,199); NativE đặt 98 % attention vào ID, thay ID của thực thể mới tăng MRR gấp 7 (chẩn đoán). Giả thuyết "xếp ngẫu nhiên trong nhóm mới" bị bác bỏ (đáp án vẫn đứng trên khoảng 79 % ứng viên mới; tín hiệu còn nhưng quá yếu). Lưu ý: CMR không dùng ID mà trên VRD cũng chỉ 0,153, nên không viết "inductive là đủ để giải thích"; viết "mô hình ID chắc chắn fail, mô hình dựa trên đặc trưng có thể chạy được" |
-    | C2 | Depth không giúp MMKG | Δdepth trên 3 bộ MMKG trong mức nhiễu, trên ít nhất 2 họ mô hình | **E3 (test): đúng với GeometryMMKG theo luật đặt trước**: `fixed` − `no_depth` "bằng" trên cả 3 bộ (+0,0011 / +0,0003 / −0,0028; MKG-Y 1 seed); thêm 3 seed Feature-TransE trên FB15k. Họ thứ hai: chờ E5. Với DAV2 (E11 `fixed_dav2`): tune xong 03/12/2026, chờ 3 seed. Hai điều bài phải ghi: (1) đối chứng che ảnh **không sạch** trên FB15k-237-IMG và FB15K-237-ind (Δ_mask +0,0215 / +0,0109; sạch trên MKG-Y), tức hai biến thể đã khác nhau ở phần không thuộc ảnh, nên Δdepth ≈ 0 trên test đầy đủ phải đọc so với Δ_mask; (2) nhóm "một" âm nhưng "chưa rõ" (−0,005 / −0,009, các seed không cùng dấu). Chỉ đo qua vector depth, vốn vô dụng cả trên MMSG; E2b (3 seed) cuối cùng **chưa nhất quán** giữa hai bộ VRD (VRD "cần thang chung", VRD-Trans "một phần"; nhánh "không cần thang chung" bị loại ở cả hai), nên luận điểm "depth chỉ giúp khi có thang chung trong cảnh" vẫn là lập luận, không phải thí nghiệm trên MMKG |
+    | C2 | Depth không giúp MMKG | Δdepth trên 3 bộ MMKG trong mức nhiễu, trên ít nhất 2 họ mô hình | **E3 (test): đúng với GeometryMMKG theo luật đặt trước**: `fixed` − `no_depth` "bằng" trên cả 3 bộ (+0,0011 / +0,0003 / −0,0028; MKG-Y 1 seed); thêm 3 seed Feature-TransE trên FB15k. Họ thứ hai: chờ E5. **Với DAV2 (E11 `fixed_dav2`, 3 seed, 04/12/2026): `fixed_dav2` − `no_depth` +0,0011 "bằng", tức C2 đứng được với hai mô hình depth trên FB15k-237-IMG.** Hai điều bài phải ghi: (1) đối chứng che ảnh **không sạch** trên FB15k-237-IMG và FB15K-237-ind (Δ_mask +0,0215 / +0,0109; sạch trên MKG-Y), tức hai biến thể đã khác nhau ở phần không thuộc ảnh, nên Δdepth ≈ 0 trên test đầy đủ phải đọc so với Δ_mask; (2) nhóm "một" âm nhưng "chưa rõ" (−0,005 / −0,009, các seed không cùng dấu). Chỉ đo qua vector depth, vốn vô dụng cả trên MMSG; E2b (3 seed) cuối cùng **chưa nhất quán** giữa hai bộ VRD (VRD "cần thang chung", VRD-Trans "một phần"; nhánh "không cần thang chung" bị loại ở cả hai), nên luận điểm "depth chỉ giúp khi có thang chung trong cảnh" vẫn là lập luận, không phải thí nghiệm trên MMKG |
     | C3 | Trên MMSG, phần lợi của depth đến từ số độ sâu theo vùng (hiệu độ sâu đầu − đuôi), không đến từ đặc trưng ảnh depth | Bảng 2 × 2 `depth_map_only` / `depth_stats_only` (P2.10), thước đo phụ (E1) | **E3 (3 seed, test): đúng theo luật đặt trước** trên cả hai bộ VRD: phần lợi của `depth_stats` "có" ở cả hai cặp (+0,0082 / +0,0052 trên VRD, +0,0124 / +0,0143 trên VRD-Trans), vector depth "bằng" ở cả hai cặp (|Δ̄| ≤ 0,0022). Spatial-VG (1 seed) cùng hướng: `depth_stats_only` − `no_depth` +0,0084 "có", vector depth thêm +0,0009 "bằng". Số phụ: vector depth vẫn tăng MRR trong ảnh trên VRD (+0,008) nhưng chỉ 0 đến +0,003 trên VRD-Trans, và làm giảm đoán quan hệ (−0,02 đến −0,05), nên viết "không giúp ở MRR chính". Hình học box 2D (gán tay) mạnh hơn: `box` − `depth_stats_only` +0,018 / +0,016, nên viết "`depth_stats` là đường depth duy nhất có ích, nhưng nhỏ hơn hình học 2D". E2b: phần lợi của `depth_stats` cần thang chung của ảnh (`depth_stats_only` − `boxnorm` +0,0068 "có" trên cả hai bộ), tức cái có ích là độ sâu tương đối giữa các vật cùng cảnh. **E6 theo nhóm (29/11/2026):** `depth_stats_only` − `no_depth` "có" ở GEOMETRIC và POSSESSIVE trên cả ba bộ, lớn nhất ở POSSESSIVE (+0,014 / +0,021 / +0,010); trên DEPTH-ORDER chỉ VG "có" (+0,005, 1 seed), VRD "bằng", VRD-Trans "chưa rõ". **E10 (01/12/2026):** giả thuyết "depth là tín hiệu hai vật ở cùng chỗ" "chưa nhất quán" (VRD, VG "có"; VRD-Trans "chưa rõ"), nên không viết như cơ chế. **E11 (02/12/2026, DAV2, 3 seed, test):** `dav2_stats` − `no_depth` "có" trên cả hai bộ VRD (+0,0096 / +0,0113), `dav2_stats` − `depth_stats_only` "bằng" (+0,0014 / −0,0011): câu "số độ sâu theo vùng giúp scene graph" đứng được với hai mô hình depth, và phần lợi không phụ thuộc mô hình depth **Feature-TransE (03/12/2026, 3 seed, test):** +Dstat − Control "có" trên Spatial-VRD (+0,0110) nhưng "bằng" trên VRD-Trans (+0,0026), vector depth "bằng" / "chưa rõ" (−0,0020 / +0,0074): theo luật đặt trước C3 không bị bác bỏ nhưng không mở rộng sang Feature-TransE (P3.1) |
     | C4 | Depth có thêm gì ngoài hình học box 2D không | Đối chứng bằng box (E2) | **E3 (3 seed, test): có, nhỏ**: `box_grid9` − `box` +0,0060 (VRD) / +0,0113 (VRD-Trans), "có" trên cả hai bộ. Trên VRD-Trans gần như toàn bộ qua `image_first` (+0,019; trong ảnh 0,000), như E2; trên VRD chia đôi (`image_first` +0,004, trong ảnh +0,006). Đoán quan hệ giảm (−0,011 / −0,025). Tức phần depth thêm vào box chủ yếu giúp nhận ra vật thuộc ảnh nào, chỉ một phần nhỏ là hiểu quan hệ trong ảnh. **E6 (29/11/2026): phần depth thêm vào box không nằm ở quan hệ trước / sau** (T3: VRD "bằng" −0,0026, VRD-Trans "chưa rõ" +0,0062 → "chưa nhất quán giữa hai bộ"; T4: phần thêm dồn vào chỗ khác, VRD "có, âm" −0,0098). Phần thêm lớn nhất ở POSSESSIVE (+0,0155 / +0,0164, "có" trên cả hai bộ). Mắt xích 3 của chuỗi phân tích phải viết lại (xem dòng E6). **E10 (01/12/2026):** phần depth thêm vào box có lớn hơn ở cặp gần cùng độ sâu không: VRD "có", VRD-Trans "chưa rõ". **E11 (02/12/2026, DAV2):** C4 đứng được với DAV2: `dav2_box_grid9` − `box` "có" trên cả hai bộ (+0,0106 / +0,0105); DAV2 so với ZipDepth khi đã có box (chỉ báo): +0,0046 "có" / −0,0008 "bằng". Trước / sau với DAV2 (T3): VRD "có" +0,0060, VRD-Trans "chưa rõ" +0,0074 → chưa đủ bằng chứng rằng DAV2 giúp thứ tự trước / sau (cách viết duyệt 02/12/2026, xem mắt xích 3) |
     | C5 | MMSG khác MMKG về cấu trúc, và xếp hạng trên toàn bộ thực thể lẫn việc tìm đúng ảnh | Bảng cấu trúc đồ thị; thước đo trong cùng ảnh và đoán quan hệ (E1) | Có bảng cấu trúc và E1 (1 seed, valid): chỉ 26 % (VRD) / 39 % (VRD-Trans) truy vấn có đáp án đứng trên mọi thực thể ảnh khác; MRR trong ảnh 0,45–0,50 so với MRR chính 0,26–0,36 |
@@ -1721,12 +1754,16 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         trước / sau (duyệt 02/12/2026): chưa đủ bằng chứng rằng DAV2 giúp thứ tự trước / sau; trên Spatial-VRD có, trên
         Spatial-VRD-Trans chưa rõ (xem mắt xích 3).
       - **FB15k-237-IMG (`fixed_dav2`, câu 4):** tune xong 03/12/2026 (8 cấu hình, code `d4ca450`): chọn lr 1e-3 /
-        dropout 0,1, valid 0,3316 ở epoch 140 / 200, hội tụ, không cần điểm biên (bản ZipDepth `fixed`: 0,3302). 3 seed
-        trên test đang chạy.
+        dropout 0,1, valid 0,3316 ở epoch 140 / 200, hội tụ, không cần điểm biên (bản ZipDepth `fixed`: 0,3302).
+        **Kết quả (04/12/2026, 3 seed, test; `e3_summary.py`):** seed 42 khớp lần tune (valid +0,0000, epoch tốt nhất 140).
+        `fixed_dav2` 0,3261 ± 0,0014 (`fixed` ZipDepth 0,3261 ± 0,0017, `no_depth` 0,3250 ± 0,0004).
+        `fixed_dav2` − `no_depth` **+0,0011 "bằng"** (theo seed +0,0023 / +0,0012 / −0,0002). Theo luật mục 6.4 của thiết
+        kế: **C2 đứng được với hai mô hình depth** trên FB15k-237-IMG. Vẫn ghi kèm giới hạn của E3: đối chứng che ảnh trên
+        bộ này không sạch (Δ_mask +0,0215), nên "bằng" trên test đầy đủ phải đọc so với Δ_mask.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →
-    E9 (xong 01/12) (laptop; duyệt 29/11/2026), E7 và E11 trên Molab song song (E11 duyệt 01/12/2026) → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
+    E9 (xong 01/12) (laptop; duyệt 29/11/2026), E7 (xong 03/12) và E11 (xong 04/12) trên Molab song song (E11 duyệt 01/12/2026) → viết bài. Mỗi phần: thiết kế, luật đọc đặt trước, người dùng
     duyệt, rồi mới code.
   - **Phương án nếu depth hầu như không có ích (29/11/2026):** bài vẫn viết được như bài phân tích có kết quả phần lớn âm,
     hoặc bài benchmark (ba bộ MMSG, giao thức, C1 / C5 không phụ thuộc depth). Điều kiện: phần âm khó bác bỏ (tune riêng,
