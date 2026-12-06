@@ -126,6 +126,79 @@ def test_command_line():
         assert os.path.exists(out + ".md")
 
 
+GEO_SETS = ("text+rgb+box", "text+rgb+box+z9", "text+rgb+box+m9", "text+rgb+box+gc", "text+rgb+box+gg",
+            "text+rgb", "text+rgb+z9", "text+rgb+gc", "text+rgb+gg")
+
+
+def _geo_probe(acc):
+    """acc: {task: {feature set: [seed 0, 1, 2]}}; every other set and task holds 0.5."""
+    tasks = {}
+    for task in e13.TASKS:
+        key = e13.METRIC.get(task, "acc")
+        sets = {}
+        for fs in GEO_SETS:
+            a = acc.get(task, {}).get(fs, [0.5, 0.5, 0.5])
+            sets[fs] = {key: {"mean": sum(a) / 3, "std": 0.0, "per_seed": a}}
+        tasks[task] = {"n_valid": 100, "feature_sets": sets}
+    return {"args": {"seeds": [0, 1, 2]}, "tasks": tasks}
+
+
+def test_geo3d_gate_compares_gravity_frame_with_grid9_given_the_box():
+    """Gate 7.1: (text+rgb+box+geo3d_grav) - (text+rgb+box+grid9), paired per seed, front >= 0.02 or
+    rel52 >= 0.005 with every seed > 0. text+rgb+box alone does not enter the gate."""
+    g = e13.geo3d_gate(_geo_probe({"front": {"text+rgb+box": [0.9, 0.9, 0.9]}}))
+    assert g["passed"] is False and "không thêm gì ngoài box 2D" in g["reading"]
+    p = _geo_probe({"front": {"text+rgb+box+z9": [0.70, 0.72, 0.71], "text+rgb+box+gg": [0.72, 0.74, 0.73]}})
+    g = e13.geo3d_gate(p)
+    t = g["tasks"]["front"]
+    assert abs(t["gain"] - 0.02) < 1e-12 and all(abs(x - 0.02) < 1e-12 for x in t["per_seed"])
+    assert t["passed"] is True and g["passed"] is True and "box_geo3d" in g["reading"]
+
+
+def test_geo3d_gate_needs_every_seed_and_the_threshold():
+    p = _geo_probe({"rel52": {"text+rgb+box+z9": [0.60, 0.60, 0.60], "text+rgb+box+gg": [0.62, 0.62, 0.60]}})
+    assert e13.geo3d_gate(p)["passed"] is False                       # mean +0.0133, seed 2 not positive
+    p = _geo_probe({"rel52": {"text+rgb+box+z9": [0.60, 0.60, 0.60], "text+rgb+box+gg": [0.6049] * 3}})
+    assert e13.geo3d_gate(p)["passed"] is False                       # below +0.005
+    p = _geo_probe({"rel52": {"text+rgb+box+z9": [0.60, 0.60, 0.60], "text+rgb+box+gg": [0.605] * 3}})
+    assert e13.geo3d_gate(p)["passed"] is True                        # inclusive
+    p = _geo_probe({"front": {"text+rgb+box+z9": [0.80] * 3, "text+rgb+box+gg": [0.82] * 3}})
+    assert e13.geo3d_gate(p)["tasks"]["front"]["passed"] is True      # 0.0199999... in floats
+
+
+def test_geo3d_steps_are_reported_not_gated():
+    """m9 - z9 (metres), gc - m9 (intrinsics), gg - gc (gravity) per task, with and without the box branch."""
+    p = _geo_probe({"front": {"text+rgb+box+z9": [0.70] * 3, "text+rgb+box+m9": [0.71] * 3,
+                              "text+rgb+box+gc": [0.73] * 3, "text+rgb+box+gg": [0.72] * 3}})
+    md, data = e13.summarize_geo3d(p)
+    steps = data["steps"]["front"]
+    assert abs(steps["metric (m9 - z9)"]["gain"] - 0.01) < 1e-12
+    assert abs(steps["intrinsics (gc - m9)"]["gain"] - 0.02) < 1e-12
+    assert abs(steps["gravity (gg - gc)"]["gain"] + 0.01) < 1e-12
+    assert data["gate"]["passed"] is True
+    assert set(data["table"]["front"]) == set(GEO_SETS)
+    assert "Cổng 3D 7.1" in md and "chỉ báo" in md
+
+
+def test_geo3d_missing_set_is_an_error_and_command_line():
+    import subprocess
+    p = _geo_probe({})
+    del p["tasks"]["rel52"]["feature_sets"]["text+rgb+box+gg"]
+    try:
+        e13.geo3d_gate(p)
+        raise AssertionError("a probe without text+rgb+box+gg was read")
+    except KeyError as e:
+        assert "box+gg" in str(e)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "probe_mlp.json")
+        json.dump(_geo_probe({}), open(path, "w", encoding="utf-8"))
+        out = os.path.join(tmp, "e13_geo3d")
+        r = subprocess.run([sys.executable, os.path.join(CODE, "scripts", "e13_summary.py"), "geo3d", path,
+                            "--out", out], cwd=tmp, capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, r.stderr[-2000:]
+        assert json.load(open(out + ".json", encoding="utf-8"))["gate"]["passed"] is False
+
+
 if __name__ == "__main__":
     for _name, _fn in list(globals().items()):
         if _name.startswith("test_") and callable(_fn):

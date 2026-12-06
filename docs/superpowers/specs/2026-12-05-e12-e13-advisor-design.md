@@ -310,7 +310,38 @@ tuyên bố C1–C6 cập nhật theo mục 6 và 7 khi có số.
   So ngưỡng với dung sai 10⁻⁹ cho sai số làm tròn. Nếu cả `front` và `rel52` qua với hai K khác nhau thì n* là K của
   `rel52` (bài gần KGC nhất). Chỉ số rel52 là độ chính xác top-1 trên mọi cặp valid.
 
-- Kích thước UniDepthV2 (ViT-S / B / L) nếu bản L không vừa máy; ghi lại bản đã dùng.
+Đã chốt khi viết bảng 3D (`scripts/geo3d_stats.py`, 06/12/2026, trước khi có bảng và số probe 3D):
+- UniDepthV2 bản ViT-L (`lpiccinelli/unidepth-v2-vitl14`, repo commit 8d8cfe4; license CC BY-NC 4.0, dùng cho nghiên
+  cứu) vừa GPU 4 GB của laptop: đỉnh 3,35 GB ở fp32, khoảng 3,5 giây mỗi ảnh kể cả GeoCalib, nên chạy trên laptop
+  (khoảng 5 giờ). Dải điểm ảnh mặc định của mô hình (0,2–0,6 MP). Giữ fp32: thử autocast fp16 trên 6 ảnh cho đúng cùng
+  kết quả và cùng tốc độ.
+- Lỗi của UniDepth: `get_paddings` tính lại chiều rộng ảnh có tỉ lệ hợp lệ bằng `int(H · W / H)`, có thể mất một
+  pixel, đệm −1 cột và trả bản đồ rộng 1 pixel (ảnh 1024 × 685). Lỗi này dính 273 / 5.000 ảnh VRD. Script thay hàm này
+  bằng `fixed_paddings`: không đệm khi tỉ lệ nằm trong khoảng cho phép, ngoài khoảng giữ nguyên công thức gốc. Hai
+  hàm chỉ khác nhau đúng ở các cỡ ảnh bị lỗi (đã so trên lưới cỡ ảnh 50–1300 px).
+- GeoCalib (repo commit 1dedb29, trọng số `pinhole`; code Apache 2.0, trọng số CC BY 4.0): `gravity.vec3d` là hướng
+  **lên** trong hệ camera ([0, −1, 0] khi camera thẳng). Đã kiểm trên ảnh VRD: ảnh chụp thẳng cho up_y ≈ −1, ảnh chụp
+  chúc xuống cho up_z âm. GeoCalib không tất định trên GPU (hướng lên lệch khoảng 2·10⁻³ giữa hai lần chạy), nên bảng
+  không tái tạo được từng bit; ghi sha256 của bản đã dùng.
+- Hệ trọng lực: phép quay nhỏ nhất (Rodrigues) đưa hướng lên về [0, −1, 0]; góc yaw giữ theo camera (một ảnh không cho
+  biết yaw). `geo3d_grav` = (ngang, độ cao so với camera tính dương lên trên, khoảng cách ngang). Camera thẳng thì phép
+  quay là đồng nhất (test).
+- Box: cùng luật cắt của bảng độ sâu (`depth_stats.clip_boxes`, tách ra từ `DepthSceneSet`, không đổi phép tính), giữ
+  toạ độ ảnh gốc; `roi_align` 32 × 32 trên bản đồ điểm ở độ phân giải gốc (aligned, sampling_ratio 2). Trung vị và
+  P90 − P10 dùng phân vị tuyến tính.
+- Bảng lưu số thô (không chuẩn hoá), NaN đúng ở thực thể không có ảnh (kiểm với `ent_img_mask.pt`, sai thì không ghi);
+  probe và `train.py` tự chuẩn hoá như với các bảng khác. Kèm `geo3d_images.csv` (mỗi ảnh: K, tiêu cự GeoCalib, roll,
+  pitch, độ bất định) để báo độ khớp tiêu cự GeoCalib / UniDepthV2 và tỉ lệ ảnh chụp thẳng (up_y < −0,9).
+- Probe cổng 7.1 (`scripts/e13_summary.py geo3d`): một lần `depth_probe.py` với 9 tập, mỗi tập thêm **đúng một** bảng
+  vào gốc (không cộng dồn): `text+rgb+box` và `text+rgb+box+{z9, m9, gc, gg}`, `text+rgb` và `text+rgb+{z9, gc, gg}`
+  (z9 = 9 số ZipDepth `depth_stats_grids.pt:grid9`, trùng từng bit bảng của mô hình chính; m9 = `m_grid9`; gc =
+  `geo3d_cam`; gg = `geo3d_grav`). Gain = trung bình qua seed của hiệu từng seed (`+gg` − `+z9`, có box); ngưỡng, điều
+  kiện cả 3 seed dương và dung sai 10⁻⁹ như cổng 7.3. Các bước m9 − z9 (đơn vị mét), gc − m9 (intrinsics), gg − gc
+  (trọng lực) và nhánh không box chỉ báo.
+- Nếu qua cổng: `box_geo3d` = 9 cột `box` của `box_geometry.pt` ghép 6 số `geo3d_grav` (15 số), dựng theo cách của
+  `box_grid9`; `geo3d` = `geo3d_grav` (6 số). VRD-Trans dùng chung bảng (cùng thực thể và mặt nạ ảnh).
+
+- Kích thước UniDepthV2 (ViT-S / B / L) nếu bản L không vừa máy; ghi lại bản đã dùng. (Đã chốt: ViT-L, ở trên.)
 - Cách xếp ô E12 / E13 vào notebook `geometry.py` (theo mẫu ô E7, E11).
 
 ## 12. Câu hỏi đã chốt (05/12/2026)

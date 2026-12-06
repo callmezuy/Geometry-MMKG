@@ -88,26 +88,35 @@ class DepthSceneSet(ef.SceneSet):
         W, H = img.size
         full = torch.from_numpy(np.asarray(img.resize((ef.DEPTH_RES, ef.DEPTH_RES), Image.BICUBIC),
                                            dtype=np.float32) / 255.0).permute(2, 0, 1)
-        ids, rois, outside = [], [], []
-        for eid, box in boxes:
-            if box is None:
-                box = (0, 0, W, H)
-            x1, y1, x2, y2 = (float(v) for v in box)
-            if x1 >= W or y1 >= H or x2 <= 0 or y2 <= 0:
-                outside.append(eid)
-                continue
-            x1, y1, x2, y2 = max(0.0, x1), max(0.0, y1), min(float(W), x2), min(float(H), y2)
-            if x2 - x1 < ef.MIN_BOX:
-                c = (x1 + x2) / 2
-                x1, x2 = max(0.0, c - ef.MIN_BOX / 2), min(float(W), c + ef.MIN_BOX / 2)
-            if y2 - y1 < ef.MIN_BOX:
-                c = (y1 + y2) / 2
-                y1, y2 = max(0.0, c - ef.MIN_BOX / 2), min(float(H), c + ef.MIN_BOX / 2)
-            rois.append([x1 * ef.DEPTH_RES / W, y1 * ef.DEPTH_RES / H, x2 * ef.DEPTH_RES / W, y2 * ef.DEPTH_RES / H])
-            ids.append(eid)
+        ids, rois, outside = clip_boxes(boxes, W, H)
+        rois = [[x1 * ef.DEPTH_RES / W, y1 * ef.DEPTH_RES / H, x2 * ef.DEPTH_RES / W, y2 * ef.DEPTH_RES / H]
+                for x1, y1, x2, y2 in rois]
         if not ids:
             return {"ok": False, "ids": [], "err": None, "outside": outside}
         return {"ok": True, "ids": ids, "full": full, "rois": torch.tensor(rois), "outside": outside}
+
+
+def clip_boxes(boxes, W, H):
+    """[(entity id, box or None)] in original pixels -> (ids, boxes clipped to the W x H image and widened to MIN_BOX,
+    ids of boxes entirely outside the image). None = the whole image. The box rule of every depth table."""
+    ids, rois, outside = [], [], []
+    for eid, box in boxes:
+        if box is None:
+            box = (0, 0, W, H)
+        x1, y1, x2, y2 = (float(v) for v in box)
+        if x1 >= W or y1 >= H or x2 <= 0 or y2 <= 0:
+            outside.append(eid)
+            continue
+        x1, y1, x2, y2 = max(0.0, x1), max(0.0, y1), min(float(W), x2), min(float(H), y2)
+        if x2 - x1 < ef.MIN_BOX:
+            c = (x1 + x2) / 2
+            x1, x2 = max(0.0, c - ef.MIN_BOX / 2), min(float(W), c + ef.MIN_BOX / 2)
+        if y2 - y1 < ef.MIN_BOX:
+            c = (y1 + y2) / 2
+            y1, y2 = max(0.0, c - ef.MIN_BOX / 2), min(float(H), c + ef.MIN_BOX / 2)
+        rois.append((x1, y1, x2, y2))
+        ids.append(eid)
+    return ids, rois, outside
 
 
 def grid_means(depth, rois):

@@ -15,6 +15,21 @@ the larger mean gain (the smaller on a tie). The task passes if its gain >= thre
 EPS absorbs float noise of the accuracies) and every per-seed difference of that K is > 0. The gate passes if
 either task passes. n* = K of the passing task; if both pass with different K, K of rel52 (the task closest to the
 link prediction, spec section 11). No pass: "9 số là đủ" at probe level, the curve goes to the appendix.
+
+geo3d: the probe of the 3D tables (scripts/geo3d_stats.py) in one run, each set adding ONE table to its base:
+with the box text+rgb+box(+z9 | +m9 | +gc | +gg), without it text+rgb(+z9 | +gc | +gg); z9 = ZipDepth grid9
+(depth_stats_grids.pt:grid9, the table of the main model), m9 = m_grid9, gc = geo3d_cam, gg = geo3d_grav:
+
+  python scripts/depth_probe.py --feature-sets text+rgb+box text+rgb+box+z9 text+rgb+box+m9 text+rgb+box+gc \
+      text+rgb+box+gg text+rgb text+rgb+z9 text+rgb+gc text+rgb+gg \
+      --extra z9=<grids.pt>:grid9 m9=<geo3d_tables.pt>:m_grid9 gc=<geo3d_tables.pt>:geo3d_cam \
+      gg=<geo3d_tables.pt>:geo3d_grav --out experiment_results/e13_geo3d
+  python scripts/e13_summary.py geo3d experiment_results/e13_geo3d_mlp.json --out experiment_results/e13_geo3d_summary
+
+Gate 7.1: per task (front, rel52) the gain is the mean over the seeds of the paired per-seed difference
+(text+rgb+box+gg) - (text+rgb+box+z9); the task passes if gain >= threshold (as 7.3, with EPS) and every per-seed
+difference is > 0; the gate passes if either task passes. Steps m9 - z9 (metres), gc - m9 (intrinsics), gg - gc
+(gravity), and the branch without the box, are reported only.
 """
 import argparse
 import json
@@ -70,6 +85,70 @@ def granularity_gate(probe, model="zipdepth"):
     return {"model": model, "tasks": tasks, "passed": bool(passing), "n_star": n_star, "reading": reading}
 
 
+GEO_GATE = ("text+rgb+box+gg", "text+rgb+box+z9")
+GEO_STEPS = {"metric (m9 - z9)": ("text+rgb+box+m9", "text+rgb+box+z9"),
+             "intrinsics (gc - m9)": ("text+rgb+box+gc", "text+rgb+box+m9"),
+             "gravity (gg - gc)": ("text+rgb+box+gg", "text+rgb+box+gc"),
+             "no box: gg - z9": ("text+rgb+gg", "text+rgb+z9")}
+GEO_SETS = ("text+rgb+box", "text+rgb+box+z9", "text+rgb+box+m9", "text+rgb+box+gc", "text+rgb+box+gg",
+            "text+rgb", "text+rgb+z9", "text+rgb+gc", "text+rgb+gg")
+
+
+def _paired(probe, task, a, b):
+    d = _scores(probe, task, a) - _scores(probe, task, b)
+    return {"gain": float(d.mean()), "per_seed": [float(x) for x in d], "all_seeds_positive": bool((d > 0).all())}
+
+
+def geo3d_gate(probe):
+    """Pre-registered gate 7.1 on the probe of the 3D tables."""
+    tasks = {}
+    for task, thr in THRESHOLD.items():
+        t = _paired(probe, task, *GEO_GATE)
+        tasks[task] = {**t, "threshold": thr, "passed": bool(t["gain"] >= thr - EPS and t["all_seeds_positive"])}
+    passing = [t for t in THRESHOLD if tasks[t]["passed"]]
+    if passing:
+        reading = (f"qua cổng 7.1 ({', '.join(passing)}): chạy KGC `box_geo3d` − `box_grid9` và `geo3d` − "
+                   "`depth_stats_only` trên Spatial-VRD và VRD-Trans (mục 7.2)")
+    else:
+        reading = ("thông tin 3D ước lượng (intrinsics và hướng trọng lực) không thêm gì ngoài box 2D và độ sâu tương "
+                   "đối, ở mức probe; dừng E13 3D ở probe")
+    return {"tasks": tasks, "passed": bool(passing), "reading": reading}
+
+
+def summarize_geo3d(probe):
+    gate = geo3d_gate(probe)
+    table, steps = {}, {}
+    for task in TASKS:
+        if task not in probe["tasks"]:
+            continue
+        table[task] = {}
+        for fs in GEO_SETS:
+            s = _scores(probe, task, fs)
+            table[task][fs] = {"mean": float(s.mean()), "std": float(s.std()), "per_seed": [float(x) for x in s]}
+        steps[task] = {name: _paired(probe, task, a, b) for name, (a, b) in GEO_STEPS.items()}
+    data = {"gate": gate, "table": table, "steps": steps}
+    md = ["## E13 thông tin 3D (probe, valid, Spatial-VRD)", "",
+          f"Seed probe: {probe.get('args', {}).get('seeds')}. Độ chính xác top-1 (rel52: mọi cặp), trung bình ± độ lệch "
+          "chuẩn qua seed. z9 = 9 số ZipDepth (bảng của mô hình chính), m9 = 9 số độ sâu theo mét, gc = 3D trong hệ "
+          "camera, gg = 3D trong hệ trọng lực.", "",
+          "| Bài | " + " | ".join(GEO_SETS) + " |", "|---|" + "---|" * len(GEO_SETS)]
+    for task, row in table.items():
+        md.append(f"| {task} | " + " | ".join(f"{row[fs]['mean']:.4f} ± {row[fs]['std']:.4f}" for fs in GEO_SETS)
+                  + " |")
+    md += ["", "### Cổng 3D 7.1: (text+rgb+box+gg) − (text+rgb+box+z9)", "",
+           "| Bài | Gain | Theo seed | Ngưỡng | Qua |", "|---|---|---|---|---|"]
+    for task, t in gate["tasks"].items():
+        md.append(f"| {task} | {t['gain']:+.4f} | " + ", ".join(f"{x:+.4f}" for x in t["per_seed"])
+                  + f" | {t['threshold']:+.3f} | {'có' if t['passed'] else 'không'} |")
+    md += ["", "### Từng bước (chỉ báo, không vào cổng)", "",
+           "| Bài | " + " | ".join(GEO_STEPS) + " |", "|---|" + "---|" * len(GEO_STEPS)]
+    for task, row in steps.items():
+        md.append(f"| {task} | " + " | ".join(f"{row[n]['gain']:+.4f}" + (" (3/3 dương)" if row[n]["all_seeds_positive"]
+                                                                          else "") for n in GEO_STEPS) + " |")
+    md += ["", f"**Đọc theo luật 7.1:** {gate['reading']}.", ""]
+    return "\n".join(md) + "\n", data
+
+
 def curve(probe, model):
     p = MODELS[model]
     out = {}
@@ -112,13 +191,14 @@ def summarize_granularity(probe):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="part", required=True)
-    g = sub.add_parser("granularity")
-    g.add_argument("probe", help="scripts/depth_probe.py output (json)")
-    g.add_argument("--out", default=None)
+    for part in ("granularity", "geo3d"):
+        g = sub.add_parser(part)
+        g.add_argument("probe", help="scripts/depth_probe.py output (json)")
+        g.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     with open(a.probe, encoding="utf-8") as f:
         probe = json.load(f)
-    md, data = summarize_granularity(probe)
+    md, data = (summarize_granularity if a.part == "granularity" else summarize_geo3d)(probe)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     print(md)
