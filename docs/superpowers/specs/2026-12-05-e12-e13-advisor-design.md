@@ -158,7 +158,7 @@ Vì mô hình chấm điểm theo h + r − t, bảng theo thực thể trở th
 vector lệch 3D (ngang, cao, xa) giữa hai vật theo mét.
 
 **Bảng độ mịn:** lưới n × n với n = 1, 2, 3, 4, 5 (1, 4, 9, 16, 25 số) trên bản đồ ZipDepth và DAV2, cùng 32 × 32 mẫu
-(`vrd_depth_stats.py` thêm `--cells`). n = 3 phải trùng từng bit với bảng `grid9` hiện có.
+(`depth_stats.py` thêm `--cells`, xem mục 11). n = 3 phải trùng từng bit với bảng `grid9` hiện có.
 
 Bảng lên repo kết quả: `geometry-e13/Spatial-VRD/`.
 
@@ -291,6 +291,18 @@ tuyên bố C1–C6 cập nhật theo mục 6 và 7 khi có số.
 - Khoảng tin cậy của tỉ lệ φ_D / φ_R: mỗi lần bootstrap rút một bộ chỉ số truy vấn dùng chung cho ba seed (ba seed chấm
   cùng các bộ ba test), lấy trung bình φ qua seed rồi chia. Nếu φ_R > 0 ở dưới 97,5 % số lần rút thì tỉ lệ không có
   nghĩa: không viết câu so sánh, chỉ báo φ.
+
+Đã chốt khi viết bảng độ mịn (06/12/2026, trước khi có số probe):
+- `--cells` thêm vào `scripts/depth_stats.py` (script sinh `ent_depth_stats.pt` của mô hình chính và
+  `ent_depth_stats_dav2.pt` của E11), không vào `vrd_depth_stats.py`: bảng `grid9` của script probe cũ khác bảng của
+  mô hình tới 0,01 (cắt box và nới box nhỏ khác nhau), nên chỉ `depth_stats.py` cho được n = 3 trùng từng bit với bảng
+  mô hình đang dùng. Một lần chạy mô hình độ sâu cho mọi n; file `depth_stats_grids[_dav2].pt` (khoá `grid1` … `grid25`,
+  NaN cho thực thể không có box) đọc được bằng `depth_probe.py --extra` và `train.py --depth-stats PATH:gridK`.
+- Kiểm `grid9` (người dùng duyệt 06/12/2026): ZipDepth trùng từng bit với `ent_depth_stats.pt` (đạt, 93.807 thực thể).
+  DAV2 dựng lại trên cùng laptop lệch bảng E11 ở 93.547 / 93.807 thực thể vì nhiễu số của lượt fp16 (trung bình
+  5,5·10⁻⁵, P99 4·10⁻⁴, lớn nhất 1,1·10⁻³; ZipDepth cùng code thì trùng từng bit, nên box và cách lấy mẫu không đổi), nên
+  ngưỡng của DAV2 là 2·10⁻³ (`GRID9_TOL`). Cổng 7.3 và KGC 7.4 chỉ dùng ZipDepth; đường cong DAV2 lấy cả năm lưới từ cùng
+  một lượt chạy. Vượt ngưỡng thì script không ghi file.
 
 - Kích thước UniDepthV2 (ViT-S / B / L) nếu bản L không vừa máy; ghi lại bản đã dùng.
 - Cách xếp ô E12 / E13 vào notebook `geometry.py` (theo mẫu ô E7, E11).

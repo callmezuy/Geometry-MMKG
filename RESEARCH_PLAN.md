@@ -1799,7 +1799,9 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       UniDepthV2 (depth theo mét, intrinsics) và GeoCalib (hướng trọng lực) trên Spatial-VRD; bảng `m_grid9`, `geo3d_cam`,
       `geo3d_grav`; lưới n × n (n = 1–5) để trả lời "9 số đã đủ chưa". Probe trên valid trước; KGC chỉ khi qua cổng đặt trước
       (front ≥ +0,02 hoặc rel52 ≥ +0,005, cả 3 seed dương). Không chạy Spatial-VG. Mô hình chính giữ 9 số dù kết quả ra sao.
-      Trạng thái: chưa bắt đầu.
+      Trạng thái (06/12/2026): bảng độ mịn Spatial-VRD (n = 1–5, `depth_stats.py --cells`) đã dựng trên laptop. ZipDepth
+      `grid9` trùng từng bit `ent_depth_stats.pt`; DAV2 lệch bảng E11 tối đa 1,1·10⁻³ (nhiễu fp16, ngưỡng 2·10⁻³ người dùng
+      duyệt). Còn: probe độ mịn (cổng 7.3), bảng 3D (UniDepthV2 + GeoCalib), probe 3D.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →
