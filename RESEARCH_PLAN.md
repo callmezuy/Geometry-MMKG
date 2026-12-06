@@ -1801,6 +1801,17 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       Molab (ô tune của notebook). `scripts/e12_summary.py` (Shapley theo truy vấn, v(∅) tính thẳng, cặp và luật đọc
       6.2 / 6.3) và phần hạng phụ luật nửa hạng của `e7_tie_recheck.py` đã có code và test. Trước khi đọc: chạy
       `e7_tie_recheck.py` trên ô E3 `depth_stats_only`, `no_depth` của Spatial-VRD và `fixed`, `no_depth` của MKG-Y.
+      **Kết quả (06/12/2026, test, luật nửa hạng, `experiment_results/e12_summary.md`):** ô Spatial-VRD `rgb_only`,
+      `depth_alone_stats` (3 seed) và MKG-Y `text_only` (1 seed) xong trên Molab.
+      - Spatial-VRD, phần đóng góp (Shapley, trung bình 3 seed): MRR chính T 8,1 % / R 89,7 % / D 2,2 % (phần lớn MRR chính
+        là việc tìm đúng ảnh); **MRR trong ảnh T 32,2 % / R 44,3 % / D 23,4 %, φ_D / φ_R = 0,53 [0,52; 0,54]**; MRR đoán
+        quan hệ T 11,4 % / R 87,7 % / D 0,9 % (φ_D / φ_R = 0,010 [0,009; 0,012]; một seed φ_D ≈ 0). Luật 6.1: cả ba thước
+        đo "depth đóng góp ít hơn RGB"; trong ảnh, depth bằng khoảng một nửa RGB. Tương tác T-R trong ảnh −0,078 (text
+        và RGB chồng thông tin), chỉ báo.
+      - MKG-Y `no_depth` − `text_only` +0,0155 [+0,0089; +0,0221] "có" (1 seed), Δdepth E3 (luật nửa hạng) −0,0028 "bằng";
+        FB15k-237-IMG `no_depth` − `text_only` +0,0024 "bằng". Luật 6.3: **C2 giữ nguyên câu** ("depth không thêm gì cho
+        MMKG, kể cả trên bộ mà ảnh có ích", nhờ MKG-Y), nên **không chạy FB15K-237-ind `text_only`**.
+      - Còn: FB15k-237-IMG `rgb_only` (luật 6.2, `fixed_no_text` − `rgb_only`), chờ trên Molab.
     - **E13. Thông tin 3D và độ mịn của số độ sâu** (thêm 05/12/2026 theo góp ý ý 2, người dùng duyệt; cùng thiết kế).
       UniDepthV2 (depth theo mét, intrinsics) và GeoCalib (hướng trọng lực) trên Spatial-VRD; bảng `m_grid9`, `geo3d_cam`,
       `geo3d_grav`; lưới n × n (n = 1–5) để trả lời "9 số đã đủ chưa". Probe trên valid trước; KGC chỉ khi qua cổng đặt trước

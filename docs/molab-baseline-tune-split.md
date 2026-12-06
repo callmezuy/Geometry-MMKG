@@ -88,13 +88,13 @@ Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo lu�
 
 | Thứ tự | Ô | Giờ GPU (ước lượng) | Sandbox nhận |
 |---|---|---|---|
-| 1 | E12 Spatial-VRD: `rgb_only`, `depth_alone_stats` (tune + 3 seed) | 3–5 | |
-| 2 | E12 MKG-Y: `text_only` (tune + 1 seed) | 2–3 | |
+| 1 | E12 Spatial-VRD: `rgb_only`, `depth_alone_stats` (tune + 3 seed) | 3–5 | xong 06/12/2026 |
+| 2 | E12 MKG-Y: `text_only` (tune + 1 seed) | 2–3 | xong 06/12/2026 |
 | 3 | MoMoK VRD-Trans dmean (ô baseline dài nhất, mỗi lần khoảng 8,5 giờ) | 75–120 | |
 | 4 | SNAG VRD-Trans control | 10–60 | |
 | 5 | SNAG VRD-Trans dmean | 10–65 | |
 | 6 | E12 FB15k-237-IMG: `rgb_only` (tune + 3 seed); sau khi các ô baseline FB15k-237-IMG xong | khoảng 7 | |
-| 7 | E12 FB15K-237-ind: `text_only` (1 seed); chỉ khi điều kiện mục 6.3 của thiết kế xảy ra | khoảng 5 | |
+| 7 | ~~E12 FB15K-237-ind: `text_only`~~ không chạy: điều kiện mục 6.3 không xảy ra (MKG-Y `no_depth` − `text_only` "có", 06/12/2026) | 0 | |
 | 8 | E13 KGC 3D (`box_geo3d`, `geo3d`) trên Spatial-VRD và VRD-Trans; chỉ khi probe 3D qua cổng 7.1 (chưa chạy) | 6–16 | |
 | 9 | E13 độ mịn: `grid25_stats` trên Spatial-VRD và VRD-Trans (ô "▶ Chạy tune E13", rồi ô `grid25_stats` ở phần E3). Cổng probe 7.3 đã qua sát ngưỡng ngày 06/12/2026; chỉ là phân tích độ nhạy, nên đứng cuối (người dùng duyệt 06/12/2026) | 4–8 | |
 
@@ -110,9 +110,9 @@ Tính lại 05/12/2026 từ B đã ghi, thời gian đo trên Molab và các l�
 | B2 (lần `author` SNAG VRD-Trans + NativE VRD-Trans) | 115–185 |
 | Bể chung: ô baseline | 95–245 |
 | Bể chung: E12 (không tính FB15K-237-ind) | 12–15 |
-| Bể chung: E12 FB15K-237-ind, E13 KGC 3D (có điều kiện) | 0–21 |
+| Bể chung: E13 KGC 3D (có điều kiện; E12 FB15K-237-ind không chạy) | 0–16 |
 | Bể chung: E13 độ mịn (`grid25_stats`) | 4–8 |
-| **Tổng** | **khoảng 435–845** |
+| **Tổng** | **khoảng 430–840** |
 
 - Chia đều cho 4 sandbox: khoảng 100–200 giờ mỗi sandbox. Chạy liên tục thì mất 4–8,5 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2,5 tuần.
 - Khoảng rộng nhất là SNAG VRD-Trans (chưa có B) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).
