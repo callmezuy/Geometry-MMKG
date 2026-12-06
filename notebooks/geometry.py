@@ -1013,7 +1013,39 @@ def _(DATASET, DATA_DIR, DATA_REVISION, REPO_ROOT, RESULTS_REPO, WORK_DIR, os, s
             raise RuntimeError(f"bảng box + DAV2 không qua kiểm tra:\n\n```\n{_rc.stdout[-1500:]}\n```")
         return _table
 
-    return E11_SHA256, E2B_SHA256, build_box_dav2_table, build_box_table, fetch_boxnorm_table, fetch_e11_table
+    # E13 7.4 (thiết kế 05/12/2026 mục 5.3; cổng 7.3 qua với 25 số ngày 06/12/2026): bảng lưới n x n của ZipDepth, dựng
+    # ở máy (scripts/depth_stats.py --cells 1 2 3 4 5, code a09971f), tải từ geometry-e13/Spatial-VRD/, kiểm sha256.
+    # Spatial-VRD-Trans dùng chung bảng này (cùng thực thể, cùng mặt nạ ảnh).
+    E13_SHA256 = {"geometry-e13/Spatial-VRD/depth_stats_grids.pt":
+                  "c742616ca4baadec2b9fd520cd9097516ec18eff255025d7ee3b9bc0528cd486"}
+
+    def fetch_e13_table(cell, token):
+        """(spec 'path:key', sha256) of the E13 table of a cell (e3_cells.E13_TABLE); RuntimeError otherwise."""
+        import hashlib as _hashlib
+
+        sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+        import e3_cells as _e3c
+
+        if DATASET not in _e3c.E13_CELLS or cell not in _e3c.E13_TABLE:
+            raise RuntimeError(f"ô E13 `{cell}` chỉ có cho Spatial-VRD và Spatial-VRD-Trans.")
+        _repo_path, _key = _e3c.E13_TABLE[cell]
+        _dir = os.path.join(WORK_DIR, "e13_tables")
+        snapshot_download(RESULTS_REPO, repo_type="dataset", token=token, local_dir=_dir, allow_patterns=[_repo_path])
+        _table = os.path.join(_dir, *_repo_path.split("/"))
+        if not os.path.exists(_table):
+            raise RuntimeError(f"chưa có `{_repo_path}` trên repo kết quả.")
+        _h = _hashlib.sha256()
+        with open(_table, "rb") as _f:
+            for _blk in iter(lambda: _f.read(1 << 24), b""):
+                _h.update(_blk)
+        _sha = _h.hexdigest()
+        print(f"{_table}: sha256 {_sha}", flush=True)
+        if _sha != E13_SHA256[_repo_path]:
+            raise RuntimeError(f"sha256 của bảng không khớp bản dựng ở máy: `{_sha}`")
+        return f"{_table}:{_key}", _sha
+
+    return (E11_SHA256, E13_SHA256, E2B_SHA256, build_box_dav2_table, build_box_table, fetch_boxnorm_table,
+            fetch_e11_table, fetch_e13_table)
 
 
 @app.cell
@@ -1212,6 +1244,63 @@ def _(
 
 
 @app.cell
+def _(DATASET, mo):
+    # E13 7.4 (RESEARCH_PLAN P6.0, thiết kế 05/12/2026 mục 5.3 và 7.4): cổng probe 7.3 qua với 25 số (06/12/2026), nên
+    # `depth_stats_only` với lưới 25 số của ZipDepth được tune như P2.10 rồi chạy E3; cuối hàng chờ Molab (người dùng
+    # duyệt 06/12/2026).
+    e13_btn = mo.ui.run_button(label="▶ Chạy tune E13")
+    _arms = {"Spatial-VRD": ["grid25_stats"], "Spatial-VRD-Trans": ["grid25_stats"]}.get(DATASET, [])
+    e13_arms_ui = mo.ui.multiselect(options=_arms, value=_arms, label="Ô")
+    mo.vstack([
+        mo.md(f"### E13 `{DATASET}`: 25 số độ sâu thay 9 số\n\n"
+              "`grid25_stats` = `depth_stats_only` với lưới 5 × 5 của ZipDepth (cùng bản đồ, cùng box, cùng 32 × 32 mẫu "
+              "như 9 số). Bảng dựng ở máy, tải từ `geometry-e13/Spatial-VRD/` (VRD-Trans dùng chung) và kiểm sha256. "
+              "Tune như P2.10: lưới gốc rồi luật biên / hội tụ, seed 42, **chỉ valid**. Kết quả: "
+              "`geometry-e13/<dataset>/grid25_stats/depth_stats_only/<cấu hình>/`. Sau đó chạy ô `grid25_stats` ở phần "
+              "E3. Mô hình chính vẫn giữ 9 số dù kết quả ra sao. Chỉ có cho Spatial-VRD và Spatial-VRD-Trans."),
+        e13_arms_ui,
+        e13_btn,
+    ])
+    return e13_arms_ui, e13_btn
+
+
+@app.cell
+def _(
+    DATASET,
+    DATA_DIR,
+    REPO_ROOT,
+    e13_arms_ui,
+    e13_btn,
+    fetch_e13_table,
+    hf_token_ui,
+    mo,
+    os,
+    sys,
+    tune_depth_stats_arm,
+):
+    mo.stop(not e13_btn.value, mo.md("⏸ Bấm **▶ Chạy tune E13** để bắt đầu."))
+    _token = hf_token_ui.value.strip()
+    mo.stop(not _token, mo.md("⚠ Chưa nhập HF token ở ô phía trên."))
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e3_cells as _e3c
+
+    e13_status = {}
+    for _arm in e13_arms_ui.value:
+        try:
+            _spec, _ = fetch_e13_table(_arm, _token)
+        except RuntimeError as _e:
+            e13_status[_arm] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
+            continue
+        _variant = _e3c.cell_variant(_arm)
+        _args = ["--data", DATA_DIR, "--variant", _variant, "--depth-stats", _spec]
+        tune_depth_stats_arm("geometry-e13", _arm, _spec, _e3c.predicted_options_tag(_args), e13_status, _token,
+                             variant=_variant)
+    mo.md("### E13 tune\n\n" + ("\n".join(f"- `{_k}`: {_s}" for _k, _s in e13_status.items())
+                                 or "Không còn điểm nào cần chạy."))
+    return (e13_status,)
+
+
+@app.cell
 def _(DATASET, MODEL, REPO_ROOT, mo, os, sys):
     # E3 (RESEARCH_PLAN P6.0; docs/superpowers/specs/2026-11-27-e3-official-runs-design.md): chạy chính thức trên test.
     sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
@@ -1256,6 +1345,7 @@ def _(
     e3c,
     fetch_boxnorm_table,
     fetch_e11_table,
+    fetch_e13_table,
     hf_token_ui,
     json,
     mo,
@@ -1279,7 +1369,7 @@ def _(
     _patterns = [f"{_mr.results_dir(MODEL, 'tune')}/{DATASET}/*/*/metrics_*.json"]
     if MODEL == "geometry":   # E2 / E2b folders only feed the GeometryMMKG box cells
         _patterns += [f"geometry-e2/{DATASET}/*/*/*/metrics_*.json", f"geometry-e2b/{DATASET}/*/*/*/metrics_*.json",
-                      f"geometry-e11/{DATASET}/*/*/*/metrics_*.json"]
+                      f"geometry-e11/{DATASET}/*/*/*/metrics_*.json", f"geometry-e13/{DATASET}/*/*/*/metrics_*.json"]
     _patterns += [f"{_e3_dir}/{DATASET}/*/{e3c.RECORD}", f"{_e3_dir}/{DATASET}/*/metrics_*.json"]
     snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf, allow_patterns=_patterns)
     e3_status = {}
@@ -1314,6 +1404,8 @@ def _(
                 _spec, _sha = f"{_t}:box_grid9", e3c.table_digest(_t, ("box_grid9",))
             elif _cell == "fixed_dav2":
                 _emb, _sha = fetch_e11_table("emb", _token)
+            elif e3c.is_e13(_cell):
+                _spec, _sha = fetch_e13_table(_cell, _token)
         except RuntimeError as _e:
             e3_status[_cell] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
             continue

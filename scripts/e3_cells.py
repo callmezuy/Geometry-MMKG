@@ -54,12 +54,22 @@ E11_CELLS = {
 }
 E11_VARIANT = {"fixed_dav2": "fixed", "dav2_stats": "depth_stats_only", "dav2_box_grid9": "depth_stats_only"}
 E11_TABLES = {"stats": "ent_depth_stats_dav2.pt", "emb": "ent_depth_emb_dav2.pt"}
+# E13 7.4 (docs/superpowers/specs/2026-12-05-e12-e13-advisor-design.md 5.3; the probe gate 7.3 passed with n* = 25 on
+# 06/12/2026): depth_stats_only fed the 25-number ZipDepth grid instead of 9 numbers; tuned in
+# geometry-e13/<dataset>/<cell>/. One table for both VRD sets (same entities and image mask): (repo path, key).
+E13_CELLS = {
+    "Spatial-VRD": ("grid25_stats",),
+    "Spatial-VRD-Trans": ("grid25_stats",),
+}
+E13_VARIANT = {"grid25_stats": "depth_stats_only"}
+E13_TABLE = {"grid25_stats": ("geometry-e13/Spatial-VRD/depth_stats_grids.pt", "grid25")}
 CELLS = {
     "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"] + E12_CELLS["FB15k-237-IMG"],
     "FB15K-237-ind": MMKG_CELLS,
     "MKG-Y": MMKG_CELLS + E12_CELLS["MKG-Y"],
-    "Spatial-VRD": VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"] + E12_CELLS["Spatial-VRD"],
-    "Spatial-VRD-Trans": VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"],
+    "Spatial-VRD": (VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"] + E12_CELLS["Spatial-VRD"]
+                    + E13_CELLS["Spatial-VRD"]),
+    "Spatial-VRD-Trans": VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"] + E13_CELLS["Spatial-VRD-Trans"],
     "Spatial-VG": ("no_depth", "fixed", "depth_stats_only"),
 }
 FT_MMKG_CELLS = ("no_depth", "depth")
@@ -103,11 +113,17 @@ def e3_root(model="geometry"):
 def cell_variant(cell):
     if cell in E11_VARIANT:
         return E11_VARIANT[cell]
+    if cell in E13_VARIANT:
+        return E13_VARIANT[cell]
     return TABLE_VARIANT if cell in BOX_CELLS or cell == BOXNORM_CELL else cell
 
 
 def is_e11(cell):
     return cell in E11_VARIANT
+
+
+def is_e13(cell):
+    return cell in E13_VARIANT
 
 
 def source_dir(dataset, cell, model="geometry"):
@@ -121,6 +137,8 @@ def source_dir(dataset, cell, model="geometry"):
         return f"geometry-e2b/{dataset}/{BOXNORM_CELL}"
     if is_e11(cell):
         return f"geometry-e11/{dataset}/{cell}"
+    if is_e13(cell):
+        return f"geometry-e13/{dataset}/{cell}"
     return f"geometry-tune/{dataset}"
 
 

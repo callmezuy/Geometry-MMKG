@@ -72,6 +72,13 @@ def test_e11_readers():
     assert es.read_e11_estimator({d: "yes (negative)" for d in vrd})[0] == "ZipDepth larger"
     assert es.read_e11_estimator({vrd[0]: "yes", vrd[1]: "equal"})[0] == "inconsistent"
     assert es.read_e11_estimator({vrd[0]: "yes"})[0] == "incomplete"
+    # E13 7.4 (spec 2026-12-05): 25 numbers - 9 numbers "yes" on both VRD sets -> the finer grid adds; else 9 enough
+    assert ("grid25_stats", "depth_stats_only") in [p[:2] for p in es.PAIRS["vrd"]]
+    assert es.read_e13_grid({d: "yes" for d in vrd})[0] == "finer grid adds"
+    for other in ({vrd[0]: "yes", vrd[1]: "equal"}, {d: "equal" for d in vrd}, {d: "unclear" for d in vrd},
+                  {d: "yes (negative)" for d in vrd}):
+        assert es.read_e13_grid(other)[0] == "9 numbers enough", other
+    assert es.read_e13_grid({vrd[0]: "yes"})[0] == "incomplete"
     assert es.read_e11_c2("equal")[0] == "holds"
     assert es.read_e11_c2("yes")[0] == "rewrite" and es.read_e11_c2("yes (negative)")[0] == "rewrite"
     assert es.read_e11_c2("unclear")[0] == "report as is"

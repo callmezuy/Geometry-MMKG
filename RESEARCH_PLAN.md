@@ -1801,7 +1801,14 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       (front ≥ +0,02 hoặc rel52 ≥ +0,005, cả 3 seed dương). Không chạy Spatial-VG. Mô hình chính giữ 9 số dù kết quả ra sao.
       Trạng thái (06/12/2026): bảng độ mịn Spatial-VRD (n = 1–5, `depth_stats.py --cells`) đã dựng trên laptop. ZipDepth
       `grid9` trùng từng bit `ent_depth_stats.pt`; DAV2 lệch bảng E11 tối đa 1,1·10⁻³ (nhiễu fp16, ngưỡng 2·10⁻³ người dùng
-      duyệt). Còn: probe độ mịn (cổng 7.3), bảng 3D (UniDepthV2 + GeoCalib), probe 3D.
+      duyệt). **Probe độ mịn (06/12/2026, valid, 3 seed, `experiment_results/e13_granularity_summary.md`):** cổng 7.3
+      **qua, sát ngưỡng**, nhờ rel52: ZipDepth 25 số − 9 số +0,0055 (ngưỡng +0,005; từng seed +0,0100 / +0,0036 / +0,0031);
+      front không qua (−0,0033, 9 số tốt nhất). Đường cong rel52 không đơn điệu (9 số 0,5974 < 4 số 0,5997), nên phần
+      lợi nhỏ và cần KGC xác nhận. DAV2 (chỉ báo): front tăng đều tới 0,8315 ở 16 số (ZipDepth 0,8042 ở 9 số). Theo
+      luật: chạy KGC 7.4 `depth_stats_only` 25 số − 9 số trên Spatial-VRD và VRD-Trans (cùng thực thể và mặt nạ, dùng
+      chung bảng). Ô `grid25_stats` (tune `geometry-e13/<bộ>/grid25_stats/`, rồi E3; cặp `grid25_stats` −
+      `depth_stats_only` đọc trong `e3_summary.py`) đã có code; người dùng xếp cuối hàng chờ Molab (06/12/2026) vì chỉ là
+      phân tích độ nhạy. Còn: bảng 3D (UniDepthV2 + GeoCalib), probe 3D.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →

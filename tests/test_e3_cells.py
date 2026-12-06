@@ -35,14 +35,15 @@ def _grid(root, variant, best, best_mrr=0.30, tag="inorm-ddrop0.3-tproj-dstat"):
 def test_cells_and_seeds():
     # 59 E3 runs + E7 (3 cells x 3 seeds on FB15k-237-IMG and Spatial-VRD) + E11 (1 + 2 + 2 cells x 3 seeds)
     # + E12 (2 cells x 3 seeds on Spatial-VRD, 1 x 3 on FB15k-237-IMG, 1 x 1 on MKG-Y)
-    assert sum(len(e3.CELLS[d]) * len(e3.SEEDS[d]) for d in e3.CELLS) == 59 + 18 + 15 + 10
+    # + E13 7.4 (grid25_stats x 3 seeds on Spatial-VRD and Spatial-VRD-Trans)
+    assert sum(len(e3.CELLS[d]) * len(e3.SEEDS[d]) for d in e3.CELLS) == 59 + 18 + 15 + 10 + 6
     assert set(e3.CELLS) == set(e3.SEEDS)
     assert e3.SEEDS["MKG-Y"] == (42,) and e3.SEEDS["Spatial-VG"] == (42,) and e3.SEEDS["Spatial-VRD"] == (42, 43, 44)
     assert e3.CELLS["FB15k-237-IMG"] == ("no_depth", "fixed", "fixed_no_rgb", "fixed_no_text", "text_only",
                                          "fixed_dav2", "rgb_only")
     assert e3.CELLS["Spatial-VRD"][7:10] == ("depth_stats_no_rgb", "depth_stats_no_text", "text_only")
-    assert e3.CELLS["Spatial-VRD"][10:12] == e3.CELLS["Spatial-VRD-Trans"][-2:] == ("dav2_stats", "dav2_box_grid9")
-    assert e3.CELLS["Spatial-VRD"][-2:] == ("rgb_only", "depth_alone_stats")
+    assert e3.CELLS["Spatial-VRD"][10:12] == e3.CELLS["Spatial-VRD-Trans"][-3:-1] == ("dav2_stats", "dav2_box_grid9")
+    assert e3.CELLS["Spatial-VRD"][-3:] == ("rgb_only", "depth_alone_stats", "grid25_stats")
     assert e3.CELLS["MKG-Y"] == ("no_depth", "fixed", "text_only")
     assert e3.CELLS["FB15K-237-ind"] == ("no_depth", "fixed")
     for ds, cells in e3.E7_CELLS.items():
@@ -50,7 +51,8 @@ def test_cells_and_seeds():
             assert e3.cell_variant(c) == c and e3.source_dir(ds, c) == f"geometry-tune/{ds}"
     assert e3.CELLS["Spatial-VG"] == ("no_depth", "fixed", "depth_stats_only")
     assert e3.CELLS["Spatial-VRD-Trans"] == ("no_depth", "depth_stats_only", "depth_map_only", "fixed", "box",
-                                             "box_grid9", "boxnorm", "dav2_stats", "dav2_box_grid9")
+                                             "box_grid9", "boxnorm", "dav2_stats", "dav2_box_grid9",
+                                             "grid25_stats")
     assert e3.cell_variant("boxnorm") == e3.cell_variant("box") == "depth_stats_only"
     assert e3.cell_variant("fixed") == "fixed"
 
@@ -68,6 +70,19 @@ def test_e11_cells():
     rec = e3.cell_record(r, None, "abc", "c1", depth_emb="/x/ent_depth_emb_dav2.pt")
     assert rec["depth_emb"] == "ent_depth_emb_dav2.pt"
     assert "depth_emb" not in e3.cell_record(r, None, None, "c1")
+
+
+def test_e13_cells():
+    """E13 7.4 (docs/superpowers/specs/2026-12-05-e12-e13-advisor-design.md 5.3, 7.3 passed with n* = 25 on 06/12/2026):
+    depth_stats_only fed the 25-number ZipDepth grid, tuned in geometry-e13/<dataset>/grid25_stats/, one table for
+    both VRD sets (same entities and image mask)."""
+    assert e3.E13_CELLS == {"Spatial-VRD": ("grid25_stats",), "Spatial-VRD-Trans": ("grid25_stats",)}
+    assert e3.cell_variant("grid25_stats") == "depth_stats_only" and e3.is_e13("grid25_stats")
+    assert not e3.is_e13("dav2_stats") and not e3.is_e11("grid25_stats")
+    for ds in ("Spatial-VRD", "Spatial-VRD-Trans"):
+        assert e3.source_dir(ds, "grid25_stats") == f"geometry-e13/{ds}/grid25_stats"
+    assert e3.E13_TABLE == {"grid25_stats": ("geometry-e13/Spatial-VRD/depth_stats_grids.pt", "grid25")}
+    assert "grid25_stats" not in e3.ablation_names()
 
 
 def test_box_source_dirs():

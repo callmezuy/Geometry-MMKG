@@ -55,7 +55,8 @@ PAIRS = {
             ("dav2_stats", "no_depth", "E11: depth statistics with DAV2"),
             ("dav2_stats", "depth_stats_only", "E11: DAV2 vs ZipDepth"),
             ("dav2_box_grid9", "box", "E11: C4 with DAV2 (depth beyond the box)"),
-            ("dav2_box_grid9", "box_grid9", "E11: DAV2 vs ZipDepth with the box (reported only)")],
+            ("dav2_box_grid9", "box_grid9", "E11: DAV2 vs ZipDepth with the box (reported only)"),
+            ("grid25_stats", "depth_stats_only", "E13 7.4: 25 vs 9 depth numbers (sensitivity only)")],
     "vg": [("depth_stats_only", "no_depth", "depth (main model)"),
            ("fixed", "no_depth", "depth (with the depth vector)"),
            ("fixed", "depth_stats_only", "depth vector, with depth statistics")],
@@ -235,6 +236,19 @@ def read_e11_estimator(v):
     if vals == {"yes (negative)"}:
         return "ZipDepth larger", f"ZipDepth gives the larger gain: {detail}"
     return "inconsistent", f"inconsistent between the two sets: {detail}"
+
+
+def read_e13_grid(v):
+    """{VRD dataset: verdict of grid25_stats - depth_stats_only} -> (status, text), E13 spec 7.4 (the main model keeps
+    9 numbers whatever the result)."""
+    miss = _missing(v, VRD_SETS)
+    if miss:
+        return "incomplete", f"E13 7.4 needs {', '.join(miss)}"
+    detail = ", ".join(f"{d} {v[d]}" for d in VRD_SETS)
+    if all(v[d] == "yes" for d in VRD_SETS):
+        return "finer grid adds", (f"a 25-number grid adds to the 9 numbers on both sets ({detail}); reported as a "
+                                   "sensitivity analysis, the main model keeps 9 numbers (fixed before test)")
+    return "9 numbers enough", f"9 depth numbers are enough ({detail})"
 
 
 def read_e11_c2(verdict):
@@ -487,6 +501,9 @@ def _claims(data, datasets, kinds, model="geometry"):
             st, text = read_c4({d: verdict_of(d, "dav2_box_grid9", "box") for d in VRD_SETS
                                 if have(d, "dav2_box_grid9", "box")})
             lines.append((f"E11 {st}", f"with DAV2: {text}"))
+        if any(have(d, "grid25_stats", "depth_stats_only") for d in VRD_SETS):
+            lines.append(read_e13_grid({d: verdict_of(d, "grid25_stats", "depth_stats_only") for d in VRD_SETS
+                                        if have(d, "grid25_stats", "depth_stats_only")}))
     if have("FB15k-237-IMG", "fixed_dav2", "no_depth"):
         lines.append(read_e11_c2(verdict_of("FB15k-237-IMG", "fixed_dav2", "no_depth")))
     if not lines:

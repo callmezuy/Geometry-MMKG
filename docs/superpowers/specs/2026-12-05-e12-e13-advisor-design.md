@@ -303,6 +303,12 @@ tuyên bố C1–C6 cập nhật theo mục 6 và 7 khi có số.
   5,5·10⁻⁵, P99 4·10⁻⁴, lớn nhất 1,1·10⁻³; ZipDepth cùng code thì trùng từng bit, nên box và cách lấy mẫu không đổi), nên
   ngưỡng của DAV2 là 2·10⁻³ (`GRID9_TOL`). Cổng 7.3 và KGC 7.4 chỉ dùng ZipDepth; đường cong DAV2 lấy cả năm lưới từ cùng
   một lượt chạy. Vượt ngưỡng thì script không ghi file.
+- Cổng 7.3 đọc bằng `scripts/e13_summary.py granularity` (chốt 06/12/2026, trước khi chạy probe): một lần
+  `depth_probe.py` với `text+rgb` và `text+rgb+z{1,4,9,16,25}`, `text+rgb+d{1,4,9,16,25}` (z = ZipDepth, d = DAV2), nên mọi
+  tập dùng cùng cặp, cùng phần giữ lại và cùng seed 0, 1, 2. Gain của K số là trung bình qua seed của hiệu từng seed
+  (K − 9); K là số có gain trung bình lớn hơn trong 16, 25 (bằng nhau thì lấy 16); "cả 3 seed dương" xét trên K đó.
+  So ngưỡng với dung sai 10⁻⁹ cho sai số làm tròn. Nếu cả `front` và `rel52` qua với hai K khác nhau thì n* là K của
+  `rel52` (bài gần KGC nhất). Chỉ số rel52 là độ chính xác top-1 trên mọi cặp valid.
 
 - Kích thước UniDepthV2 (ViT-S / B / L) nếu bản L không vừa máy; ghi lại bản đã dùng.
 - Cách xếp ô E12 / E13 vào notebook `geometry.py` (theo mẫu ô E7, E11).
