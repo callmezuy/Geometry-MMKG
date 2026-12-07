@@ -1128,23 +1128,23 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         ngưỡng E là 0,37479. Epoch 400 có 0,37408, dưới ngưỡng; epoch 450 có 0,37669, đạt. Vậy **E = 450**, B ≥ 675, và
         **B = 1000**. Lần này được dùng lại làm điểm config gốc của Control (tốt nhất 500 ≤ B).
     - **Chưa biết:** SNAG VRD-Trans (lần config gốc 8000 epoch chưa chạy).
-    - **Tiến độ tune (06/12/2026 khoảng 20:15 giờ Việt Nam, từ bản ghi trên HF `<baseline>-tune/` và `<baseline>-e3/`; số
+    - **Tiến độ tune (07/12/2026 khoảng 12:20 giờ Việt Nam, từ bản ghi trên HF `<baseline>-tune/` và `<baseline>-e3/`; số
       tạm trừ hai ô SNAG MKG-Y đã chọn xong):**
 
-      | Ô | Lần `base` đã xong | Tốt nhất tới giờ (valid MRR, epoch tốt nhất / số epoch) | Việc còn lại |
+      | Ô | Đã xong | Tốt nhất tới giờ (valid MRR, epoch tốt nhất / số epoch) | Việc còn lại |
       |---|---|---|---|
       | SNAG MKG-Y Control | **xong** (lưới + điểm biên lr 1e-4 / margin 6 + `test`) | config gốc lr 1e-4 / margin 12: 0,3737, 1400 / 2000 | không (MKG-Y không có `formal`) |
       | SNAG MKG-Y +D mean | **xong** (lưới + 2 điểm biên + `test`) | lr 3e-4 / margin 12: 0,3669, 800 / 2000 | không |
-      | MoMoK FB15k-237-IMG Control | 5 / 5 | lr 1,5e-4 / mu 1e-3: 0,3637, 1000 / 1000 | `edge`, `converge`, `test`, `formal` |
-      | MoMoK FB15k-237-IMG +D mean | 6 / 6 | lr 1,5e-3 / mu 1e-4: 0,3638, 700 / 1000 | như trên |
-      | MoMoK MKG-Y Control | 5 / 5 | lr 1,5e-4 / mu 1e-4: 0,3513, 3700 / 4000 | như trên, trừ `formal` |
-      | MoMoK MKG-Y +D mean | 6 / 6 | lr 1,5e-4 / mu 1e-4: 0,3525, 3700 / 4000 | `edge`, `converge`, `test` |
-      | NativE FB15k-237-IMG Control | 6 / 6 | lr 3e-5 / margin 8: 0,3511, 500 / 500 | `edge`, `converge`, `test`, `formal` |
-      | NativE FB15k-237-IMG +D mean | 6 / 6 | lr 3e-5 / margin 8: 0,3506, 500 / 500 | `edge`, `converge`, `test`, `formal` |
-      | NativE MKG-Y Control, +D mean | 0 / 6, 0 / 6 (B vừa có) | config gốc 1000 epoch: 0,3664 | cả lưới |
-      | NativE VRD-Trans Control | 1 / 5 | lr 3e-5 / margin 4: 0,3915, 900 / 1000 (config gốc 0,3768) | 4 điểm lưới |
+      | MoMoK FB15k-237-IMG Control | `base`, `edge` (lr 5e-5 / mu 1e-3, lr 1,5e-4 / mu 1e-2) | lr 1,5e-4 / mu 1e-3: 0,3637, 1000 / 1000 | `converge` (2000 epoch), `test`, `formal` |
+      | MoMoK FB15k-237-IMG +D mean | `base`, `edge` (lr 5e-3 / mu 1e-4, lr 1,5e-3 / mu 1e-5) | lr 1,5e-3 / mu 1e-4: 0,3638, 700 / 1000 | `test`, `formal` (không cần chạy lại) |
+      | MoMoK MKG-Y Control | `base`, `edge` lần 1 (lr 5e-5 / mu 1e-4, lr 1,5e-4 / mu 1e-5) | điểm biên lr 1,5e-4 / mu 1e-5: 0,3516, 3700 / 4000 | `edge` lần 2 (mu 1e-6, vì điểm chọn dời ra biên mới), `converge` (8000 epoch), `test` |
+      | MoMoK MKG-Y +D mean | `base`, `edge` (lr 5e-5 / mu 1e-4, lr 1,5e-4 / mu 1e-5) | lr 1,5e-4 / mu 1e-4: 0,3525, 3700 / 4000 | `converge` (8000 epoch), `test` |
+      | NativE FB15k-237-IMG Control | `base`, `edge` (lr 1e-5 / margin 8, lr 3e-5 / margin 16) | lr 3e-5 / margin 8: 0,3511, 500 / 500 | `converge` (1000 epoch), `test`, `formal` |
+      | NativE FB15k-237-IMG +D mean | `base`, `edge` 1 / 2 | lr 3e-5 / margin 8: 0,3506, 500 / 500 | lr 3e-5 / margin 16 (đang chạy), `converge`, `test`, `formal` |
+      | NativE MKG-Y Control, +D mean | 0 / 6, 0 / 6 | config gốc 1000 epoch: 0,3664 | cả lưới |
+      | NativE VRD-Trans Control | `base` 2 / 5 | lr 3e-5 / margin 8: 0,4137, 1000 / 1000 (config gốc 0,3768) | 3 điểm lưới |
       | NativE VRD-Trans +D mean, +Dstat | 0 / 6, 0 / 6 | | cả lưới |
-      | SNAG FB15k-237-IMG Control | 4 / 5 | config gốc lr 1e-4 / margin 12: 0,3346, 1500 / 4000 (lr 3e-5 / margin 12: 0,3341, 1900 / 2000) | lr 3e-4 / margin 24 |
+      | SNAG FB15k-237-IMG Control | `base` 5 / 5 | config gốc lr 1e-4 / margin 12: 0,3346, 1500 / 4000 (lr 3e-5 / margin 12: 0,3341, 1900 / 2000) | `edge`, `converge`, `test`, `formal` |
       | SNAG FB15k-237-IMG +D mean | 0 / 6 | | cả lưới |
       | SNAG VRD-Trans; MoMoK VRD-Trans | chưa chạy (chưa có bản ghi `author` SNAG VRD-Trans trên HF) | MoMoK config gốc 0,3423 | SNAG: `author` (8000 epoch) rồi ghi B |
 
@@ -1161,7 +1161,11 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         nhất có epoch tốt nhất 500 / 500 nên `edge` (margin 16, lr 1e-5) và `converge` (1000 epoch) sẽ chạy.
       - Đêm 04–05/12 (khoảng 01:00–14:00 giờ Việt Nam) không sandbox nào đưa kết quả mới lên HF; từ khoảng 14:00 tất cả
         chạy lại. 06/12: MoMoK xong `base` lúc 02:52, tới 20:15 chưa chạy `edge`; B1 không có kết quả mới 05:52–18:33 rồi chạy
-        tiếp; B2 chạy NativE VRD-Trans `base` trước, lần `author` SNAG VRD-Trans chưa có.
+        tiếp; B2 chạy NativE VRD-Trans `base` trước, lần `author` SNAG VRD-Trans chưa có. 07/12 lúc 12:20: MoMoK xong `edge`
+        lúc 07:38, chờ bấm tiếp; B1 (xong SNAG FB15k-237-IMG Control lúc 22:38 ngày 06/12) và B2 (lần cuối 22:43 ngày 06/12)
+        không có kết quả mới khoảng 13,5 giờ.
+      - NativE VRD-Trans Control: lr 3e-5 / margin 8 cao hơn config gốc 0,037 trên valid, epoch tốt nhất 1000 / 1000 (sẽ có
+        `edge` và `converge`). Trên FB15k-237-IMG, margin 8 cũng hơn margin 4.
       - Thời gian đo trên Molab, mỗi lần ở B: MoMoK FB15k-237-IMG 1,7 giờ; NativE FB15k-237-IMG 4,0 giờ (chấm valid
         từng câu); lần config gốc SNAG FB15k-237-IMG 5,6 giờ (dừng sớm ở epoch 2500). Khớp bảng giờ dưới.
     - **Thứ tự chạy trên Molab:** `smoke` → `reuse-check` (chỉ NativE FB15k-237-IMG) → `author` → ghi B → `base` → `edge` → `converge` → `test` → `formal` (chi tiết trong `CONTRIBUTING.md`). Mỗi lần chạy ước lượng vượt khoảng 11 giờ thì báo trước, không cắt lặng lẽ.
@@ -1825,7 +1829,16 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       luật: chạy KGC 7.4 `depth_stats_only` 25 số − 9 số trên Spatial-VRD và VRD-Trans (cùng thực thể và mặt nạ, dùng
       chung bảng). Ô `grid25_stats` (tune `geometry-e13/<bộ>/grid25_stats/`, rồi E3; cặp `grid25_stats` −
       `depth_stats_only` đọc trong `e3_summary.py`) đã có code; người dùng xếp cuối hàng chờ Molab (06/12/2026) vì chỉ là
-      phân tích độ nhạy. Còn: bảng 3D (UniDepthV2 + GeoCalib), probe 3D.
+      phân tích độ nhạy.
+      **Bảng 3D (07/12/2026, laptop, `scripts/geo3d_stats.py`, code ce7cbea):** UniDepthV2 ViT-L + GeoCalib trên 4.999 ảnh,
+      93.807 thực thể (khớp mặt nạ ảnh), khoảng 5 giờ; 94 % ảnh chụp gần thẳng (up_y < −0,9), trung vị |roll| 1°, pitch
+      −3°; tỉ lệ tiêu cự GeoCalib / UniDepthV2 trung vị 1,04 (P10–P90 0,65–1,46). **Probe 3D (valid, 3 seed,
+      `experiment_results/e13_geo3d_summary.md`): cổng 7.1 không qua.** `text+rgb+box+geo3d_grav` − `text+rgb+box+grid9`:
+      front −0,0020 (từng seed −0,0068 / +0,0010 / 0,0000), rel52 +0,0021 (ngưỡng +0,005). Các bước chỉ báo đều nhỏ (|Δ|
+      ≤ 0,003 trên front và rel52); không có box thì `geo3d_grav` còn kém 9 số tương đối (front −0,0124). Theo luật: **dừng
+      E13 3D ở probe**, viết "thông tin 3D ước lượng (intrinsics và hướng trọng lực) không thêm gì ngoài box 2D và độ sâu
+      tương đối, ở mức probe"; không chạy KGC 7.2. Hai dòng `text+rgb` và `text+rgb+z9` trùng số của probe độ mịn (cùng
+      seed, cùng cặp), nên hai lần probe so được với nhau.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →
