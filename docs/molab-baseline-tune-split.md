@@ -80,6 +80,17 @@ Mỗi sandbox chạy hết các ô của mình theo đúng thứ tự `base` →
 | B1 | SNAG MKG-Y × control, dmean → SNAG FB15k-237-IMG × control, dmean | sau khi có B | 75–130 |
 | B2 | NativE VRD-Trans × control, dmean, dstat | sau khi có B | 55–150 (cả các lần `author`) |
 
+**Chia lại NativE VRD-Trans (12/12/2026, người dùng duyệt).** Ngày 11/12 hai sandbox cùng chạy `edge` lr 1e-5 của dmean
+(tốn khoảng 4,3 giờ), nên từ nay mỗi kịch bản chỉ thuộc một sandbox:
+
+| Sandbox | Kịch bản NativE VRD-Trans | Việc còn (12/12/2026) |
+|---|---|---|
+| B1 | control, rồi dmean | control `converge` (2000 epoch) → dmean `converge` (2000 epoch) → `test` và `formal` của hai ô |
+| B2 | dstat | `edge` (lr 1e-5 / margin 8, lr 3e-5 / margin 16) → `converge` → `test` → `formal` |
+
+Mỗi lần 1000 epoch khoảng 4,3 giờ, 2000 epoch khoảng 8,7 giờ. Trước khi bấm ▶ một kịch bản, kiểm tra sandbox kia không chạy
+kịch bản đó (dòng cuối `progress.txt`).
+
 ## 6. Bể chung
 
 Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo luật 2. Thường B2 và A2 xong trước. Lấy theo thứ tự trong bảng.
@@ -90,7 +101,7 @@ Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo lu�
 |---|---|---|---|
 | 1 | E12 Spatial-VRD: `rgb_only`, `depth_alone_stats` (tune + 3 seed) | 3–5 | xong 06/12/2026 |
 | 2 | E12 MKG-Y: `text_only` (tune + 1 seed) | 2–3 | xong 06/12/2026 |
-| 3 | MoMoK VRD-Trans dmean (ô baseline dài nhất, mỗi lần khoảng 8,5 giờ) | 75–120 | |
+| 3 | MoMoK VRD-Trans dmean (ô baseline dài nhất, mỗi lần khoảng 8,5 giờ) | 75–120 | A2 (12/12/2026) |
 | 4 | SNAG VRD-Trans control | 10–60 | |
 | 5 | SNAG VRD-Trans dmean | 10–65 | |
 | 6 | E12 FB15k-237-IMG: `rgb_only` (tune + 3 seed); sau khi các ô baseline FB15k-237-IMG xong | khoảng 7 | |
