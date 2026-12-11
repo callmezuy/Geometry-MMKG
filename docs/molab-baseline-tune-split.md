@@ -96,7 +96,10 @@ Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo lu�
 | 6 | E12 FB15k-237-IMG: `rgb_only` (tune + 3 seed); sau khi các ô baseline FB15k-237-IMG xong | khoảng 7 | |
 | 7 | ~~E12 FB15K-237-ind: `text_only`~~ không chạy: điều kiện mục 6.3 không xảy ra (MKG-Y `no_depth` − `text_only` "có", 06/12/2026) | 0 | |
 | 8 | ~~E13 KGC 3D (`box_geo3d`, `geo3d`)~~ không chạy: probe 3D không qua cổng 7.1 (07/12/2026) | 0 | |
-| 9 | E13 độ mịn: `grid25_stats` trên Spatial-VRD và VRD-Trans (ô "▶ Chạy tune E13", rồi ô `grid25_stats` ở phần E3). Cổng probe 7.3 đã qua sát ngưỡng ngày 06/12/2026; chỉ là phân tích độ nhạy, nên đứng cuối (người dùng duyệt 06/12/2026) | 4–8 | |
+| 9 | Feature-TransE MMKG: FB15k-237-IMG (3 seed), MKG-Y (1 seed), FB15K-237-ind (3 seed); `no_depth`, `depth`. Notebook `geometry.py`, chọn mô hình Feature-TransE ở ô Tune rồi ô E3 (thêm 11/12/2026, người dùng duyệt: họ mô hình cùng đặc trưng với GeometryMMKG cho C2) | khoảng 20 | |
+| 10 | MKGformer config gốc trên FB15k-237-IMG và MKG-Y (mốc tham chiếu, không tune, không có bản +D). **Chưa có notebook**: cần transformers 4.x + Lightning 1.x (Molab có transformers 5.x), `scripts/patch_mkgformer.py` đã có. Chỉ lấy khi chủ repo báo notebook đã xong và đã kiểm | 7–10 | |
+| 11 | Feature-TransE Spatial-VG: tune 3 biến thể + 1 seed (chỉ báo, không vào kết luận) | khoảng 16 | |
+| 12 | E13 độ mịn: `grid25_stats` trên Spatial-VRD và VRD-Trans (ô "▶ Chạy tune E13", rồi ô `grid25_stats` ở phần E3). Cổng probe 7.3 đã qua sát ngưỡng ngày 06/12/2026; chỉ là phân tích độ nhạy, nên đứng cuối (người dùng duyệt 06/12/2026) | 4–8 | |
 
 ## 7. Ước lượng tổng
 
@@ -113,6 +116,7 @@ Tính lại 05/12/2026 từ B đã ghi, thời gian đo trên Molab và các l�
 | Bể chung: E13 KGC 3D, E12 FB15K-237-ind (cả hai không chạy) | 0 |
 | Bể chung: E13 độ mịn (`grid25_stats`) | 4–8 |
 | **Tổng** | **khoảng 430–825** |
+| Thêm 11/12/2026: Feature-TransE MMKG và Spatial-VG, MKGformer (bể chung, ô 9–11) | 43–46 |
 
 - Chia đều cho 4 sandbox: khoảng 100–200 giờ mỗi sandbox. Chạy liên tục thì mất 4–8,5 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2,5 tuần.
 - Khoảng rộng nhất là SNAG VRD-Trans (chưa có B) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).
