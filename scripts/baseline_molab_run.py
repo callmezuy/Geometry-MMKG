@@ -10,7 +10,8 @@ MOMOK_DIR (default /marimo/baselines/MoMoK), DATA_ROOT (default /marimo/data).
 The plan comes from scripts/baseline_runs.plan_runs on the run records of the cell on HF; a spec is done when its result
 file is on HF (record JSON; rank file for test / formal). Results are uploaded only after exit code 0 and the done file
 last, so a run killed by the session limit is never counted. Exit code 4 (Python / C++ rank mismatch) stops the queue;
-any other failure uploads nothing for that spec and goes on. MoMoK runs keep a resume state through scripts/momok_hf.py.
+any other failure uploads nothing for that spec and goes on. MoMoK and SNAG runs keep a resume state through
+scripts/momok_hf.py (private repos RESUME_REPOS): a run cut off by the session limit goes on from its last validation.
 Writes to HF only under <b>-tune/, <b>-e3/, <b>-smoke/. Progress: <RUNS_DIR>/progress.txt (refusals, dry-run lines
 prefixed DRY, and always a last line ALLDONE or STOPPED), one folder per run (run_dir). Mode order is enforced per cell
 (plan_cell): nothing after base while a base run is pending, formal only after cell.json, no base / edge / converge once
@@ -35,6 +36,7 @@ BASELINES = ("native", "snag", "momok")
 PREFIXES = tuple(f"{b}-{k}/" for b in BASELINES for k in ("tune", "e3", "smoke"))
 WARN_SECONDS = 11 * 3600
 STOP_RC = 4
+RESUME_REPOS = {"momok": "callmezuy/momok-resume", "snag": "callmezuy/snag-resume"}
 
 
 def note(runs_dir, msg, log=print):
@@ -172,7 +174,7 @@ def smoke_valid_check(spec, d, execute, cwd, note_):
 
 def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, log=print):
     """Run the pending specs one after the other. execute(argv, cwd, log_path) -> exit code (the process log goes to
-    log_path = run_dir(runs_dir, spec)/train.log). resume: MoMoK resume hooks (status / restore / start / stop / finished).
+    log_path = run_dir(runs_dir, spec)/train.log). resume: MoMoK / SNAG resume hooks (status / restore / start / stop / finished).
     Returns [{"stem", "status": done | failed | stopped, "rc"}]; the queue ends after exit code 4."""
     os.makedirs(runs_dir, exist_ok=True)
 
@@ -204,7 +206,7 @@ def run_queue(specs, api, execute, runs_dir, repo_root, cwd=None, resume=None, l
                 note_(f"FAIL {st}: download of {src}: {e!r}")
                 results.append({"stem": st, "status": "failed", "rc": None})
                 continue
-        use_resume = resume is not None and spec.baseline == "momok" and spec.kind != "test"
+        use_resume = resume is not None and spec.baseline in RESUME_REPOS and spec.kind != "test"
         if use_resume:
             try:   # a failed momok_hf call: do not train (a restore may be half done), no backup loop
                 state = resume.status(st)
@@ -285,14 +287,19 @@ def finalize_cell(api, baseline, dataset, scenario, records):
     """After mode test of a cell: cell.json (chosen config, its epochs, the epochs of the official seeds, the budget,
     the tune runs considered; choice = baseline_tune.final_choice) in
     <b>-e3/<dataset>/<scenario>/, then prune the other checkpoints of the cell."""
-    B = bt.BUDGETS[(baseline, dataset)]
     recs = [r for r in records if r["seed"] == br.SEED]
-    chosen, formal_epochs = bt.final_choice(baseline, recs, B)
+    only = bt.AUTHOR_ONLY.get((baseline, dataset))
+    if only is not None:   # not tuned: the authors' configuration at its epoch ceiling
+        B = formal_epochs = only
+        chosen = bt.author_run(baseline, recs, only)
+    else:
+        B = bt.BUDGETS[(baseline, dataset)]
+        chosen, formal_epochs = bt.final_choice(baseline, recs, B)
     if chosen is None:
         raise ValueError(f"{baseline}/{dataset}/{scenario}: no tune record to choose from")
     cell = {"baseline": baseline, "dataset": dataset, "scenario": scenario, "config_tag": chosen["config_tag"],
             "lr": chosen["lr"], "axis2": chosen["axis2"], "epochs": chosen["epochs"], "formal_epochs": formal_epochs,
-            "budget": B, "reused": bool(chosen.get("reused")), "tune_runs": sorted({r["config_tag"] for r in recs})}
+            "budget": B, "reused": bool(chosen.get("reused")), "tune_runs": sorted({r["config_tag"] for r in recs}), "tuned": only is None}
     upload(api, json.dumps(cell, indent=1).encode(), f"{baseline}-e3/{dataset}/{scenario}/cell.json",
            f"{baseline} {dataset} {scenario}: chosen configuration")
     prune_cell(api, baseline, dataset, scenario, chosen["config_tag"])
@@ -443,7 +450,9 @@ def dry_run(specs, records, remote_files, runs_dir, out=print):
             est = "evaluation only"
         else:
             s = estimate_seconds(spec, records)
-            est = "unknown" if s is None else f"{s / 3600:.1f} h" + ("  WARN > 11 h" if s > WARN_SECONDS else "")
+            est = "unknown" if s is None else f"{s / 3600:.1f} h" + (
+                "" if s <= WARN_SECONDS else "  WARN > 11 h" + (", goes on in the next session"
+                                                               if spec.baseline in RESUME_REPOS else ""))
         out(f"DRY {br.stem(spec)} [{spec.kind}]  estimate: {est}")
         out(f"DRY   {' '.join(argv)}")
     return len(todo)
@@ -462,10 +471,11 @@ def run_process(argv, cwd, log_path):
         return subprocess.run(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env).returncode
 
 
-class MomokResume:
-    """The resume protocol of scripts/momok_hf.py (private repo callmezuy/momok-resume), run name = stem."""
+class HFResume:
+    """The resume protocol of scripts/momok_hf.py on one private repo (RESUME_REPOS), run name = stem."""
 
-    def __init__(self, repo_root, runs_dir, run=subprocess.run, popen=subprocess.Popen):
+    def __init__(self, repo_root, runs_dir, repo, run=subprocess.run, popen=subprocess.Popen):
+        self.env = {**os.environ, "RESUME_REPO": repo}
         self.script = os.path.join(repo_root, "scripts", "momok_hf.py")
         self.runs_dir = runs_dir
         self.proc = None
@@ -476,7 +486,8 @@ class MomokResume:
         """momok_hf.py <args>; RuntimeError on a non-zero exit code (its stderr is in <runs_dir>/hf.log)."""
         os.makedirs(self.runs_dir, exist_ok=True)
         with open(os.path.join(self.runs_dir, "hf.log"), "a") as lg:
-            r = self.run([sys.executable, self.script, *args], stdout=subprocess.PIPE, stderr=lg, text=True)
+            r = self.run([sys.executable, self.script, *args], stdout=subprocess.PIPE, stderr=lg, text=True,
+                         env=self.env)
         if r.returncode != 0:
             raise RuntimeError(f"momok_hf.py {args[0]} exited with code {r.returncode} (see hf.log)")
         return r
@@ -494,7 +505,8 @@ class MomokResume:
         if os.path.exists(self.stop_file):
             os.remove(self.stop_file)
         lg = open(os.path.join(self.runs_dir, "hf.log"), "a")
-        self.proc = self.popen([sys.executable, self.script, "backup", run, d, self.stop_file], stdout=lg, stderr=lg)
+        self.proc = self.popen([sys.executable, self.script, "backup", run, d, self.stop_file], stdout=lg, stderr=lg,
+                               env=self.env)
 
     def stop(self):
         if self.proc is not None:
@@ -632,7 +644,7 @@ def _run(a, b, repo_root, runs_dir, momok_dir, data_root, make_api):
     rc = 1 if refused else 0
     if any(br.pending(specs, remote) for _, _, _, specs in cells):   # nothing pending: no build, no download
         setup(b, repo_root, momok_dir)
-    resume = MomokResume(repo_root, runs_dir) if b == "momok" else None
+    resume = HFResume(repo_root, runs_dir, RESUME_REPOS[b]) if b in RESUME_REPOS else None
     prep = lambda ds, sc: prepare(b, ds, sc, repo_root, data_root, momok_dir)  # noqa: E731
     for ds, sc, recs, specs in cells:
         st = run_cell(api, run_process, b, ds, sc, a.mode, recs, specs, runs_dir, repo_root,

@@ -16,6 +16,7 @@ from tqdm import tqdm
 import pdb
 from mmkgc.data import TestDataLoader
 from mmkgc.config import Tester
+from mmkgc.config.ResumeState import ResumeState
 
 
 class Loss_log():
@@ -138,7 +139,13 @@ class Trainer(object):
         # print("Finish initializing...")
         self.logger.info("Finish initializing...")
 
-        training_range = tqdm(range(self.train_times))
+        # [Geometry-MMKG] -resume: go on after the last saved validation (ResumeState.py)
+        start_epoch, self.resume = 0, None
+        if getattr(self.args, "resume", ""):
+            self.resume = ResumeState(self.args.resume, self, self.logger.info)
+            start_epoch = self.resume.load()
+
+        training_range = tqdm(range(start_epoch, self.train_times), initial=start_epoch, total=self.train_times)
         for epoch in training_range:
             res = 0.0
             for data in self.data_loader:
@@ -148,9 +155,12 @@ class Trainer(object):
             training_range.set_description("Epoch %d | loss: %f" % (epoch, res))
             # [Geometry-MMKG] select on validation, never on test (ValidSelector.py)
             if getattr(self, "valid_selector", None) is not None:
-                if self.valid_selector.due(epoch) and self.valid_selector.step(self.model.model, epoch):
-                    self.logger.info("Early stop on validation MRR at epoch %d" % epoch)
-                    break
+                if self.valid_selector.due(epoch):
+                    if self.valid_selector.step(self.model.model, epoch):
+                        self.logger.info("Early stop on validation MRR at epoch %d" % epoch)
+                        break
+                    if self.resume is not None and epoch + 1 < self.train_times:
+                        self.resume.save(epoch)
                 continue
             
 

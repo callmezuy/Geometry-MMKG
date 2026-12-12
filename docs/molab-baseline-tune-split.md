@@ -24,15 +24,16 @@ Mỗi sandbox chỉ chạy **một máy tune một lúc**. Không chạy hai bas
 2. **Muốn lấy ô trong bể chung (mục 6) thì nhắn trước.** Nhắn cho người kia rồi điền tên sandbox vào bảng mục 6, sau đó mới bấm ▶. Ai nhắn trước thì được ô đó.
 3. **Sandbox bị khởi động lại thì chạy tiếp như sau.** Mở lại notebook, chọn đúng ô và chế độ cũ, bấm ▶.
    - Các lần đã có kết quả trên HF được bỏ qua.
-   - MoMoK chạy tiếp từ trạng thái đã lưu trên HF.
-   - NativE / SNAG chạy lại lần đang dở từ đầu.
+   - MoMoK và SNAG chạy tiếp từ trạng thái đã lưu trên HF (SNAG từ 13/12/2026). Mỗi lần SNAG VRD-Trans có thể dài hơn một
+     phiên 12 giờ, nên bị ngắt một lần là bình thường: mở lại và bấm ▶.
+   - NativE chạy lại lần đang dở từ đầu.
    - Có thể chạy tiếp ở sandbox khác, miễn là sandbox cũ đã dừng hẳn.
 
 ## 3. Chuẩn bị (mỗi sandbox làm một lần)
 
 - **Mở notebook.** Cell clone tự `git pull`, nên sandbox luôn có code mới nhất của `main`. **Mở lại notebook mỗi khi chủ repo báo "đã ghi B".**
 - **HF token có quyền write.**
-  - Tài khoản B dùng một token *fine-grained* do chủ repo tạo. Token này chỉ có quyền write vào hai repo `callmezuy/geometry-mmkg-results` và `callmezuy/momok-resume` (MoMoK cần repo thứ hai để lưu trạng thái chạy dở).
+  - Tài khoản B dùng một token *fine-grained* do chủ repo tạo. Token này chỉ có quyền write vào ba repo `callmezuy/geometry-mmkg-results`, `callmezuy/momok-resume` và `callmezuy/snag-resume` (MoMoK và SNAG lưu trạng thái chạy dở vào hai repo sau; `snag-resume` thêm 13/12/2026, chủ repo phải tạo repo và thêm quyền trước khi tài khoản B chạy SNAG).
   - Chủ repo gửi token riêng cho bạn cùng chạy.
   - Không dùng token toàn quyền. Không dán token vào repo hay vào notebook đã lưu.
 
@@ -102,8 +103,8 @@ Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo lu�
 | 1 | E12 Spatial-VRD: `rgb_only`, `depth_alone_stats` (tune + 3 seed) | 3–5 | xong 06/12/2026 |
 | 2 | E12 MKG-Y: `text_only` (tune + 1 seed) | 2–3 | xong 06/12/2026 |
 | 3 | MoMoK VRD-Trans dmean (ô baseline dài nhất, mỗi lần khoảng 8,5 giờ) | 75–120 | A2 (12/12/2026) |
-| 4 | SNAG VRD-Trans control | 10–60 | |
-| 5 | SNAG VRD-Trans dmean | 10–65 | |
+| 4 | SNAG VRD-Trans control: config gốc, không tune (quyết 13/12/2026). Seed 42 đã có; còn `test` → `formal` (seed 43, 44) | 23–27 | |
+| 5 | SNAG VRD-Trans dmean: config gốc, không tune. `base` (một lần, seed 42) → `test` → `formal` | 34–40 | |
 | 6 | E12 FB15k-237-IMG: `rgb_only` (tune + 3 seed); sau khi các ô baseline FB15k-237-IMG xong | khoảng 7 | |
 | 7 | ~~E12 FB15K-237-ind: `text_only`~~ không chạy: điều kiện mục 6.3 không xảy ra (MKG-Y `no_depth` − `text_only` "có", 06/12/2026) | 0 | |
 | 8 | ~~E13 KGC 3D (`box_geo3d`, `geo3d`)~~ không chạy: probe 3D không qua cổng 7.1 (07/12/2026) | 0 | |
@@ -130,6 +131,6 @@ Tính lại 05/12/2026 từ B đã ghi, thời gian đo trên Molab và các l�
 | Thêm 11/12/2026: Feature-TransE MMKG và Spatial-VG, MKGformer (bể chung, ô 9–11) | 43–46 |
 
 - Chia đều cho 4 sandbox: khoảng 100–200 giờ mỗi sandbox. Chạy liên tục thì mất 4–8,5 ngày; tính cả lần khởi động lại và lúc chờ bấm chế độ kế tiếp thì khoảng 1,5–2,5 tuần.
-- Khoảng rộng nhất là SNAG VRD-Trans (chưa có B) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).
+- Khoảng rộng nhất là SNAG VRD-Trans (13/12/2026: còn 57–67 giờ, chỉ chạy config gốc) và MoMoK VRD-Trans (mỗi lần 8,5 giờ, có chạy lại theo luật hội tụ hay không).
 - B2 giờ nặng nhất (NativE VRD-Trans 4,3 giờ mỗi lần), A2 nhẹ nhất: A2 xong phần cố định thì lấy MoMoK VRD-Trans dmean ở bể chung.
 - Khi có đủ B, chủ repo tính lại bằng `--dry-run` rồi chia lại bể chung nếu cần.

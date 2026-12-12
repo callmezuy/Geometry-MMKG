@@ -40,7 +40,12 @@ def summarize(root, baseline, dataset, scenario):
                             "epochs": r["epochs"], "best_epoch": r.get("best_epoch"),
                             "best_valid_mrr": r.get("best_valid_mrr"), "stopped_early": r.get("stopped_early"),
                             "reused": bool(r.get("reused"))})
-    if B is None:
+    only = bt.AUTHOR_ONLY.get((baseline, dataset))
+    if only is not None:
+        run = bt.author_run(baseline, recs, only)
+        pool = [run] if run else []
+        note = f"not tuned: the authors' configuration only, at most {only} epochs"
+    elif B is None:
         pool = []
         note = "no epoch budget for this (baseline, dataset) yet: runs listed, no choice"
     else:

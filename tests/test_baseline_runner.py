@@ -303,7 +303,12 @@ def test_commit_unknown_when_git_fails():
     assert mr.commit_of("/nonexistent/dir") == "unknown"
 
 
-def test_momok_resume_hooks_order():
+def test_resume_hooks_order():
+    for b, lr, a2, flag in (("momok", 5e-4, 1e-4, "--resume"), ("snag", 1e-4, 12, "-resume=")):
+        _resume_hooks_order(br.RunSpec(b, DS, "control", lr, a2, 1000, 42, "tune"), flag)
+
+
+def _resume_hooks_order(spec, flag):
     events = []
 
     class Res:
@@ -323,12 +328,65 @@ def test_momok_resume_hooks_order():
         def finished(self, run, d):
             events.append("finished")
 
-    spec = br.RunSpec("momok", DS, "control", 5e-4, 1e-4, 1000, 42, "tune")
     api = FakeApi()
     log = []
     res, runs = _queue([spec], api, [0], log, resume=Res())
     assert events == ["status", "restore", "start", "stop", "finished"], events
-    assert "--resume" in log[0][0] and log[0][0][log[0][0].index("--resume") + 1].endswith("resume.pt")
+    argv = log[0][0]
+    if flag == "--resume":
+        assert argv[argv.index(flag) + 1].endswith("resume.pt")
+    else:
+        assert [a.endswith("resume.pt") for a in argv if a.startswith(flag)] == [True], argv
+
+
+def test_prune_of_the_resume_repo_keeps_young_files():
+    """Another sandbox may have stored a file whose commit is not there yet: only old unused files are deleted."""
+    import datetime
+    import importlib
+    os.environ.setdefault("HF_TOKEN", "x")
+    hf = importlib.import_module("momok_hf")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ago = lambda m: now - datetime.timedelta(minutes=m)  # noqa: E731
+    stored = [SimpleNamespace(file_oid=o, pushed_at=t) for o, t in
+              (("live", ago(200)), ("old", ago(90)), ("uploading", ago(1)))]
+    gone = []
+    old_api, hf.api = hf.api, SimpleNamespace(
+        list_repo_commits=lambda *a, **k: [SimpleNamespace(created_at=now)],
+        dataset_info=lambda *a, **k: SimpleNamespace(siblings=[SimpleNamespace(lfs=SimpleNamespace(sha256="live"))]),
+        list_lfs_files=lambda *a, **k: stored,
+        permanently_delete_lfs_files=lambda repo, files, **k: gone.extend(f.file_oid for f in files))
+    try:
+        hf.prune()
+    finally:
+        hf.api = old_api
+    assert gone == ["old"], gone
+
+
+def test_author_only_cell_from_author_run_to_cell_json():
+    """SNAG Spatial-VRD-Trans (baseline_tune.AUTHOR_ONLY): test takes the author checkpoint, cell.json says not tuned."""
+    b, ds = "snag", "Spatial-VRD-Trans"
+    author = br.RunSpec(b, ds, "control", 1e-4, 12, 8000, 42, "author")
+    recs = [{"baseline": b, "dataset": ds, "scenario": "control", "kind": "author", "lr": 1e-4, "axis2": 12,
+             "epochs": 8000, "best_epoch": 5900, "best_valid_mrr": 0.3759, "seed": 42, "stopped_early": True,
+             "config_tag": "lr0.0001-m12-ep8000"}]
+    ck = f"{br.hf_dir(author)}/ckpt_{br.stem(author)}.pt"
+    remote = {f"{br.hf_dir(author)}/record_{br.stem(author)}.json", ck}
+    specs = mr.plan_cell(b, ds, "control", "test", recs, None, remote)
+    assert [s.kind for s in specs] == ["test"]
+    assert ck in {f"{br.hf_dir(s)}/ckpt_{br.stem(s)}.pt" for s in mr._source_specs(specs[0])}
+    try:
+        mr.plan_cell(b, ds, "control", "formal", recs, None, remote)
+    except ValueError as e:
+        assert "cell.json" in str(e)
+    else:
+        raise AssertionError("formal before test must be refused")
+    api = FakeApi({ck})
+    cell = mr.finalize_cell(api, b, ds, "control", recs)
+    assert cell["tuned"] is False and cell["epochs"] == cell["formal_epochs"] == cell["budget"] == 8000
+    assert cell["config_tag"] == "lr0.0001-m12-ep8000" and ck in set(api.list_repo_files("r", repo_type="dataset"))
+    remote.add(mr.cell_json_path(b, ds, "control"))
+    specs = mr.plan_cell(b, ds, "control", "formal", recs, None, remote)
+    assert [(s.seed, s.epochs) for s in specs] == [(43, 8000), (44, 8000)]
 
 
 def test_native_save_directory_exists_before_execute():
@@ -712,7 +770,7 @@ def test_momok_resume_failing_hf_calls_fail_the_spec():
             calls.append(cmd)
             return _Proc(codes.get(cmd, 0), "resume\n" if cmd == "status" else "")
         runs = tempfile.mkdtemp()
-        res_hooks = mr.MomokResume("/repo", runs, run=run, popen=lambda *a, **k: popens.append(a))
+        res_hooks = mr.HFResume("/repo", runs, "me/repo", run=run, popen=lambda *a, **k: popens.append(a))
         log = []
         res = mr.run_queue([spec], FakeApi(), fake_execute([0], log), runs_dir=runs, repo_root="/nonexistent",
                            resume=res_hooks)
@@ -728,10 +786,11 @@ def test_momok_resume_failing_hf_calls_fail_the_spec():
 
     def run(argv, **kw):
         calls.append(argv[2])
+        assert kw["env"]["RESUME_REPO"] == "me/repo"
         return _Proc(0, "resume\n" if argv[2] == "status" else "")
     runs = tempfile.mkdtemp()
     res = mr.run_queue([spec], FakeApi(), fake_execute([0]), runs_dir=runs, repo_root="/nonexistent",
-                       resume=mr.MomokResume("/repo", runs, run=run, popen=lambda *a, **k: popens.append(a) or P()))
+                       resume=mr.HFResume("/repo", runs, "me/repo", run=run, popen=lambda *a, **k: popens.append(a) or P()))
     assert [r["status"] for r in res] == ["done"] and calls == ["status", "restore", "finished"] and len(popens) == 1
 
 

@@ -36,6 +36,12 @@ BUDGETS = {("native", "FB15k-237-IMG"): 500, ("native", "MKG-Y"): 500, ("native"
            ("momok", "Spatial-VRD-Trans"): 2000, ("snag", "FB15k-237-IMG"): 2000,
            ("snag", "MKG-Y"): 2000}
 
+# Not tuned, the authors' configuration only, with this epoch ceiling (decision of 13/12/2026, RESEARCH_PLAN P4.0). SNAG
+# on Spatial-VRD-Trans: the author run (control, seed 42) first comes within E_TOLERANCE of its best at epoch 5900, so
+# 1.5 E = 8850 is above the ladder and the budget rule gives no B; one grid point costs about 11-13 h. Both scenarios
+# get the same configuration, ceiling and early stop.
+AUTHOR_ONLY = {("snag", "Spatial-VRD-Trans"): 8000}
+
 OFFICIAL_SEEDS = {"FB15k-237-IMG": (43, 44), "Spatial-VRD-Trans": (43, 44), "MKG-Y": ()}
 
 
@@ -165,6 +171,13 @@ def final_choice(baseline, records, budget):
     rerun = (chosen["epochs"] == 2 * budget and _rule_fires(top, budget) and _same(chosen["lr"], top["lr"])
              and _same(chosen["axis2"], top["axis2"]))
     return chosen, 2 * budget if rerun else budget
+
+
+def author_run(baseline, records, epochs):
+    """The seed-42 record of the authors' configuration trained with this epoch ceiling (AUTHOR_ONLY cells), or None."""
+    lr, a2 = SPECS[baseline]["author"]
+    return next((r for r in _seed42(records) if _same(r["lr"], lr) and _same(r["axis2"], a2)
+                 and r["epochs"] == epochs), None)
 
 
 def reusable(record, budget):

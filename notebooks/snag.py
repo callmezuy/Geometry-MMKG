@@ -58,6 +58,10 @@ def _(mo):
         `geometry-mmkg-results/snag-tune/`). Chế độ: `author` = lệnh gốc của tác giả, `base` / `edge` = lưới chính /
         mở rộng biên, `converge` = chạy lại gấp đôi epoch khi chưa hội tụ, `test` = test một lần cho cấu hình đã
         chọn, `formal` = seed chính thức, `smoke` = chạy thử ngắn. Ô đã có record trên HF thì được bỏ qua.
+
+        Bị ngắt (phiên Molab dài nhất 12 giờ) thì mở lại và bấm ▶ đúng lựa chọn cũ: lần đang dở chạy tiếp từ lần valid
+        cuối đã lưu ở repo riêng `callmezuy/snag-resume`. Spatial-VRD-Trans chỉ chạy config gốc, không tune: bấm `base`,
+        rồi `test`, rồi `formal`.
         """
     )
     return

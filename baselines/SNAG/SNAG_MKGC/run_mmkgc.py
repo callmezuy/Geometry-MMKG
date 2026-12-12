@@ -19,6 +19,8 @@ if __name__ == "__main__":
     args = get_args()
     if (args.skip_test or args.best_ckpt or args.record) and args.select_on != "valid":
         sys.exit("-skip_test 1 / -best_ckpt / -record need -select_on valid")
+    if args.resume and (args.select_on != "valid" or args.test_only or args.valid_only):
+        sys.exit("-resume is for training with -select_on valid")
     if args.valid_only and (not args.record or args.test_only):
         sys.exit("-valid_only needs -record <json> and no -test_only")
     this_dir = osp.dirname(__file__)
@@ -110,7 +112,7 @@ if __name__ == "__main__":
                                                    seed=args.seed, log=logger.info, batch=args.valid_batch)
         t0 = time.time()
         trainer.run()  # with select_on=valid: best-validation weights; MRR in the file name is VALID MRR
-        seconds = time.time() - t0
+        seconds = trainer.resume.seconds() if trainer.resume else time.time() - t0  # all sessions of the run
         if args.best_ckpt:
             trainer.valid_selector.save_best(args.best_ckpt)
         if not args.skip_test:
@@ -131,7 +133,8 @@ if __name__ == "__main__":
         logger.info(f"{mrr}	{mr}	{hit10}	{hit3}	{hit1}")
     if args.record and not args.test_only:
         write_record(args.record, trainer.valid_selector,
-                     {"epochs": args.epoch, "seconds": seconds, "tested": tested, "args": vars(args)})
+                     {"epochs": args.epoch, "seconds": seconds, "tested": tested, "args": vars(args),
+                      "resumed_at": trainer.resume.resumed_at if trainer.resume else []})
     logger.info(" -------------------- finish! -------------------- ")
     if mismatch > 1e-4:
         sys.exit(4)  # rank files and record are written; the queue stops on exit code 4

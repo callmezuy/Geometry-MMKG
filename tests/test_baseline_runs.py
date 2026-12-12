@@ -164,6 +164,32 @@ def test_snag_author_needs_explicit_epochs():
     assert br.plan_runs("snag", "FB15k-237-IMG", "dmean", "author", []) == []   # nothing to run: no refusal
 
 
+def test_author_only_cells_are_not_tuned():
+    b, d = "snag", "Spatial-VRD-Trans"
+    assert (b, d) not in bt.BUDGETS
+    for s in ("control", "dmean"):
+        p = br.plan_runs(b, d, s, "base", [])
+        assert [(x.lr, x.axis2, x.epochs, x.seed, x.kind) for x in p] == [(1e-4, 12, 8000, 42, "author")]
+        assert br.hf_dir(p[0]) == f"snag-tune/{d}/{s}/lr0.0001-m12-ep8000"
+        for mode in ("edge", "converge", "test", "formal"):
+            assert br.plan_runs(b, d, s, mode, []) == [], mode
+        rec = [_rec(b, 1e-4, 12, 8000, 5900, 0.3759, stopped=True, kind="author")]
+        for mode in ("base", "edge", "converge"):
+            assert br.plan_runs(b, d, s, mode, rec) == [], mode
+        assert [(x.seed, x.epochs, x.kind) for x in br.plan_runs(b, d, s, "test", rec)] == [(42, 8000, "test")]
+        f = br.plan_runs(b, d, s, "formal", rec)
+        assert [(x.seed, x.epochs, x.kind) for x in f] == [(43, 8000, "formal"), (44, 8000, "formal")]
+        assert "-patience=10" in br.command(f[0], PATHS) and "-epoch=8000" in br.command(f[0], PATHS)
+
+
+def test_snag_resume_flag():
+    s = _spec("snag", "MKG-Y", "tune", epochs=2000)
+    assert not any(x.startswith("-resume") for x in br.command(s, PATHS))
+    p = {**PATHS, "resume": "/out/resume.pt"}
+    assert "-resume=/out/resume.pt" in br.command(s, p)
+    assert not any(x.startswith("-resume") for x in br.valid_only_command(s, p, 1, "/out/v.json"))
+
+
 def test_author_mode_skips_existing_author_records_and_known_budget():
     # MoMoK MKG-Y: B is known (4000) -> nothing to run, whatever the records
     assert br.plan_runs("momok", "MKG-Y", "control", "author", []) == []

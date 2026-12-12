@@ -4,7 +4,8 @@ of each mode and the pending filter. Pure Python (no torch); the tuning rules li
 
 A run is a RunSpec (baseline, dataset, scenario, lr, axis2, epochs, seed, kind):
   author  the authors' configuration, seed 42, epochs = author_epochs (or an override; SNAG: override required);
-          control scenario only, and only while the budget is unknown and no author record of the cell exists
+          control scenario only, and only while the budget is unknown and no author record of the cell exists;
+          in the cells of baseline_tune.AUTHOR_ONLY (not tuned) it is the base run of every scenario
   tune    one grid / edge / convergence point, seed 42, skip_test 1 (no test metric, no rank file)
   test    the chosen configuration, no training: -test_only on the checkpoint of its seed-42 tune run
   formal  the chosen configuration at the official seeds 43 / 44 (valid selection, test once, rank file)
@@ -71,7 +72,7 @@ def _valid_every(spec):
 def command(spec, paths):
     """argv of the run: "python", the script (relative to the baseline folder, the runner sets the cwd), the flags.
     paths: out_dir (record_{stem}.json, ckpt_{stem}.pt, ranks_{stem}.csv of this run go here; required);
-    ckpt_in (test only: the checkpoint to test, default out_dir/ckpt_{stem}.pt); resume (MoMoK only, optional);
+    ckpt_in (test only: the checkpoint to test, default out_dir/ckpt_{stem}.pt); resume (SNAG and MoMoK, optional);
     native_dir (NativE only: -save goes to <native_dir>/checkpoint/<stem>.ckpt, default out_dir).
     The other keys of the runner (snag_dir, momok_dir, data_dir) are not read here."""
     st = stem(spec)
@@ -108,6 +109,8 @@ def command(spec, paths):
                    "-noise_ratio=0.2", "-mask_ratio=0.7", f"-use_pool={pool}", "-add_noise=1",
                    f"-learning_rate={spec.lr:g}", "-num_hidden_layers=1", "-num_attention_heads=2",
                    f"-exp_id={st}", f"-seed={spec.seed}", "-patience=10"]
+            if paths.get("resume"):
+                cmd.append(f"-resume={paths['resume']}")
         cmd += ["-select_on=valid", f"-valid_steps={every}"]
         if mode == "skip":
             cmd.append("-skip_test=1")
@@ -146,7 +149,7 @@ def valid_only_command(spec, paths, batch, out_json):
     if spec.baseline not in ("native", "snag"):
         raise ValueError(f"{spec.baseline}: no -valid_only flag")
     st = stem(spec)
-    drop = ("-skip_test=", "-best_ckpt=", "-rank_file=", "-record=", "-test_only=", "-exp_id=")
+    drop = ("-skip_test=", "-best_ckpt=", "-rank_file=", "-record=", "-test_only=", "-exp_id=", "-resume=")
     cmd = [a for a in command(spec, paths) if not a.startswith(drop)]
     if spec.baseline == "snag":
         cmd.append(f"-exp_id={st}-valid_b{batch}")
@@ -170,6 +173,18 @@ SNAG_AUTHOR_EPOCHS = ("SNAG author mode needs an explicit --epochs N (the notebo
                       "under 11 h, else the largest of 500, 1000, 2000, 4000 that fits under 11 h")
 
 
+def _plan_author_only(baseline, dataset, scenario, mode, records, epochs):
+    lr, a2 = bt.SPECS[baseline]["author"]
+    done = bt.author_run(baseline, records, epochs) is not None
+    if mode == "base":
+        return [] if done else [_spec(baseline, dataset, scenario, lr, a2, epochs, "author")]
+    if mode in ("edge", "converge") or not done:
+        return []
+    if mode == "test":
+        return [_spec(baseline, dataset, scenario, lr, a2, epochs, "test")]
+    return [_spec(baseline, dataset, scenario, lr, a2, epochs, "formal", s) for s in bt.OFFICIAL_SEEDS[dataset]]
+
+
 def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
     """Runs of one cell for one mode. records: the run records of the cell (dicts with baseline, lr, axis2, epochs,
     seed, best_epoch, best_valid_mrr, stopped_early and optionally kind, reused). author: the author point, only
@@ -178,7 +193,8 @@ def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
     reusable author record exists); edge: edge-rule points; converge: the doubled-budget rerun of the grid choice;
     test: the final choice (baseline_tune.final_choice) tested once from its seed-42 checkpoint ([] when the choice
     is a reused run: its rank file already exists); formal: the final choice at the official seeds, epochs B (2B when
-    the choice is the convergence rerun)."""
+    the choice is the convergence rerun). A cell of baseline_tune.AUTHOR_ONLY is not tuned: base is the author run at
+    its epoch ceiling (seed 42), edge and converge are empty, test and formal use that configuration."""
     spec = bt.SPECS[baseline]
     if mode == "author":
         if scenario != "control":
@@ -195,6 +211,8 @@ def plan_runs(baseline, dataset, scenario, mode, records, epochs=None):
         return [_spec(baseline, dataset, scenario, lr, a2, 2, "smoke")]
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
+    if (baseline, dataset) in bt.AUTHOR_ONLY:
+        return _plan_author_only(baseline, dataset, scenario, mode, records, bt.AUTHOR_ONLY[(baseline, dataset)])
     B = _budget(baseline, dataset)
     records = [r for r in records if r["seed"] == SEED]   # tune records only: formal seeds are never chosen
     grid = bt.grid_records(records, B)

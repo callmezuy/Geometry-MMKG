@@ -46,8 +46,8 @@ No model file (`mmkgc/module/model/*`) appears in either diff.
 - Removed in P3.0d (present since commit `634d7be`, now back to the archive version):
   - a depth branch in `AdvMixRotatE.py`: `depth_proj`, `depth_embeddings`, a 4-way `comb_proj` and fusion weights;
   - loading of `<dataset>-depth-visual.pth` in `run_mmkgc.py`;
-  - training resume in `Trainer.py`. This was not an architecture change, but it is not needed, and in
-    `select_on=valid` mode it never wrote a checkpoint.
+  - training resume in `Trainer.py`. This was not an architecture change, and in `select_on=valid` mode it never wrote
+    a checkpoint. The `-resume` flag in the table below (13/12/2026) is new code, not that one.
 - Changes (`patches/SNAG_MKGC.diff`):
 
 | File | Change | Category |
@@ -58,6 +58,7 @@ No model file (`mmkgc/module/model/*`) appears in either diff.
 | `args.py` | `-rank_file`, `-select_on`, `-valid_steps`, `-patience`, `-valid_max` | evaluation / selection |
 | `run_mmkgc.py`, `run_mmkgc_test.py` | attach ValidSelector; pass `rank_file` | evaluation / selection |
 | `args.py`, `run_mmkgc.py` | tuning protocol flags: `-skip_test {0,1}` (no test run, no rank file), `-best_ckpt <path>` (save the best-validation learnable weights), `-test_only <path>` (no training: load those weights, not through the `<save>-MRR<x>` reload, test once), `-record <path>` (JSON run record), `-valid_batch N` (queries per batch of the Python validation ranking, default 1 = per query; N > 1 equals N = 1 on a toy model but not on the Molab GPU, RTX PRO 6000 Blackwell / CUDA 13, where the projection GEMMs round differently by row count: 78 of 5330 MKG-Y valid ranks changed, and it was not faster, so every run uses 1), `-valid_only <path>` (no training, no test: load those weights, one validation pass at `-valid_batch`, JSON `{"mrr", "ranks_sha256", "n_ranks", "batch"}` to `-record` via `ValidSelector.valid_only`; the smoke run of `scripts/baseline_molab_run.py` runs it at batch 1 on the saved smoke checkpoint and writes a FAIL line unless its MRR is exactly the record's best valid MRR). Same tie rule and exit code 4 as NativE | evaluation protocol / checkpoint selection |
+| `mmkgc/config/ResumeState.py` (new), `mmkgc/config/Trainer.py`, `args.py`, `run_mmkgc.py` | `-resume <path>` (needs `-select_on valid`): the training state (weights, Adam, random states of torch and of the C++ sampler, validation history with the best weights, seconds) is written after every validation, and the same command goes on from it. Off by default. The 8000 epochs of the authors take about 13 h on Spatial-VRD-Trans, more than one Molab session. The C++ code is unchanged (its random state is read through ctypes). `scripts/check_snag_resume.py` compares a killed and resumed run with one that was not stopped | running on Molab |
 
 - In `valid` mode the `-MRR<x>` suffix of the checkpoint name is the **validation** MRR.
 

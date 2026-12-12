@@ -30,6 +30,7 @@ def get_args():
     arg.add_argument('-test_only', type=str, default='', help='no training: load these weights (from -best_ckpt) and test once')
     arg.add_argument('-record', type=str, default='', help='write the JSON run record (validation history, best epoch, seconds, args) here')
     arg.add_argument('-valid_only', type=str, default='', help='no training, no test: load these weights (from -best_ckpt), run one validation pass at -valid_batch and write {"mrr", "ranks_sha256"} as JSON to -record (smoke check: equals the best valid MRR of the run record)')
+    arg.add_argument('-resume', type=str, default='', help='write the training state here after every validation and go on from it when the file exists (mmkgc/config/ResumeState.py; needs -select_on valid)')
     arg.add_argument('-missing_rate', type=float, default=0.8)
     arg.add_argument('-postfix', type=str, default='')
     arg.add_argument('-con_temp', type=float, default=0)
