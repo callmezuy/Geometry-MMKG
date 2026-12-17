@@ -1142,7 +1142,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         `baselines/PROVENANCE.md`): lưu trạng thái sau mỗi lần valid (khoảng 10 phút) lên repo riêng `callmezuy/snag-resume`.
         Kiểm bằng `scripts/check_snag_resume.py`: trên máy cá nhân (RTX 3050, MKG-Y, 8 epoch),
         lần bị kill giữa chừng rồi chạy tiếp giống từng bit với lần chạy liền, cả valid lẫn trọng số. Chưa kiểm trên Molab.
-    - **Tiến độ tune (13/12/2026 khoảng 02:15 giờ Việt Nam, từ bản ghi trên HF `<baseline>-tune/` và `<baseline>-e3/`; số
+    - **Tiến độ tune (17/12/2026 khoảng 21:20 giờ Việt Nam, từ bản ghi trên HF `<baseline>-tune/` và `<baseline>-e3/`; số
       tạm trừ các ô đã chọn xong):**
 
       | Ô | Đã xong | Cấu hình chọn / tốt nhất tới giờ (valid MRR, epoch tốt nhất / số epoch) | Việc còn lại |
@@ -1159,11 +1159,11 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       | NativE FB15k-237-IMG +D mean | **xong** (`formal` seed 43, 44) | **chọn** lần chạy lại 1000 epoch lr 3e-5 / margin 8: 0,3526, 900 / 1000 | không |
       | NativE MKG-Y Control | **xong** (`edge` lr 1e-5: 0,3611, margin 2: 0,3532; `test`) | **chọn** lr 3e-5 / margin 4: 0,3713, 350 / 500 (config gốc 1000 epoch: 0,3664) | không (MKG-Y không có `formal`) |
       | NativE MKG-Y +D mean | **xong** (`edge` lr 1e-5: 0,3616, margin 2: 0,3537; `test`) | **chọn** lr 3e-5 / margin 4: 0,3715, 350 / 500 | không |
-      | NativE VRD-Trans Control | `base` 5 / 5, `edge` (lr 1e-5 / margin 8: 0,3781; lr 3e-5 / margin 16: 0,3904), `converge`, `test` | **chọn** lần chạy lại 2000 epoch lr 3e-5 / margin 8: 0,4219, 1900 / 2000 (1000 epoch: 0,4137; config gốc 0,3768) | `formal` seed 43, 44 (2000 epoch, khoảng 8,7 giờ mỗi seed) |
-      | NativE VRD-Trans +D mean, +Dstat | `base` 6 / 6 + `edge` (lr 1e-5: 0,3780, chạy hai lần trên hai sandbox; margin 16: 0,3934) + `converge` + `test`, `base` 6 / 6 + `edge` (lr 1e-5: 0,3813; margin 16: 0,3959) | +D mean **chọn** lần chạy lại 2000 epoch lr 3e-5 / margin 8: 0,4251, 1900 / 2000 (1000 epoch: 0,4136; Control 0,4219 / 0,4137); +Dstat lr 3e-5 / margin 8: 0,4071, 1000 / 1000 | +D mean: `formal` seed 43, 44; +Dstat: `converge`, `test`, `formal` |
-      | MoMoK VRD-Trans Control | `base` 5 / 5, `edge` (lr 5e-5 / mu 1e-4: 0,0013, epoch tốt nhất 2000 / 2000; lr 1,5e-4 / mu 1e-5: 0,3908, 2000 / 2000), `converge`, `test` | **chọn** lần chạy lại 4000 epoch lr 1,5e-4 / mu 1e-4: 0,3993, 2200 / 4000 (2000 epoch: 0,3969; lr 1,5e-4 / mu 1e-3: 0,2886; lr 5e-4 / mu 1e-3, lr 1,5e-3 / mu 1e-4 và lr 1,5e-3 / mu 1e-3 không học được: 0,0013, 0,0001, 0,0000; config gốc 0,3423) | `formal` seed 43 (đang chạy, khoảng epoch 2000 / 4000), 44 (khoảng 16 giờ mỗi seed) |
-      | MoMoK VRD-Trans +D mean | `base` 3 / 6 | lr 1,5e-4 / mu 1e-4: 0,3893, 2000 / 2000 (Control cùng điểm 0,3969); lr 1,5e-4 / mu 1e-3: 0,2563; lr 5e-4 / mu 1e-4: 0,3503 (Control 0,3423) | phần lưới còn lại (đang chạy lr 5e-4 / mu 1e-3), rồi các mode sau |
-      | SNAG VRD-Trans Control, +D mean | `author` | config gốc lr 1e-4 / margin 12: 0,3759, 5900 / 8000 (dừng ở 6900) | không tune (quyết 13/12): `base` của +D mean, rồi `test`, `formal` seed 43, 44 của hai ô (khoảng 11–13 giờ mỗi lần) |
+      | NativE VRD-Trans Control | `base` 5 / 5, `edge` (lr 1e-5 / margin 8: 0,3781; lr 3e-5 / margin 16: 0,3904), `converge`, `test`, `formal` seed 43, 44 | **chọn** lần chạy lại 2000 epoch lr 3e-5 / margin 8: 0,4219, 1900 / 2000 (1000 epoch: 0,4137; config gốc 0,3768) | **xong** (valid seed 43 / 44: 0,4203 / 0,4202) |
+      | NativE VRD-Trans +D mean, +Dstat | `base` 6 / 6 + `edge` (lr 1e-5: 0,3780, chạy hai lần trên hai sandbox; margin 16: 0,3934) + `converge` + `test`, `base` 6 / 6 + `edge` (lr 1e-5: 0,3813; margin 16: 0,3959) + `converge` + `test` + `formal` | +D mean **chọn** lần chạy lại 2000 epoch lr 3e-5 / margin 8: 0,4251, 1900 / 2000 (1000 epoch: 0,4136; Control 0,4219 / 0,4137); +Dstat **chọn** lần chạy lại 2000 epoch lr 3e-5 / margin 8: 0,4179, 1800 / 2000 (1000 epoch: 0,4071) | +D mean: **xong** (`formal` seed 43 / 44: valid 0,4175 / 0,4241); +Dstat: **xong** |
+      | MoMoK VRD-Trans Control | `base` 5 / 5, `edge` (lr 5e-5 / mu 1e-4: 0,0013, epoch tốt nhất 2000 / 2000; lr 1,5e-4 / mu 1e-5: 0,3908, 2000 / 2000), `converge`, `test`, `formal` seed 43, 44 | **chọn** lần chạy lại 4000 epoch lr 1,5e-4 / mu 1e-4: 0,3993, 2200 / 4000 (2000 epoch: 0,3969; lr 1,5e-4 / mu 1e-3: 0,2886; lr 5e-4 / mu 1e-3, lr 1,5e-3 / mu 1e-4 và lr 1,5e-3 / mu 1e-3 không học được: 0,0013, 0,0001, 0,0000; config gốc 0,3423) | **xong** (seed 43 / 44: valid 0,3981 / 0,3942, cùng epoch tốt nhất 2200 / 4000, 15,8 giờ mỗi seed) |
+      | MoMoK VRD-Trans +D mean | `base` 6 / 6, `edge` 3 / 3, `converge` | **chọn** lần chạy lại 4000 epoch lr 1,5e-4 / mu 1e-5: 0,3898, 2200 / 4000; `edge` lr 1,5e-4 / mu 1e-6: 0,3840; `edge` lr 1,5e-4 / mu 1e-5: 0,3895, 1900 / 2000 (cao nhất lưới, hơn mu 1e-4 0,0002); `edge` lr 5e-5 / mu 1e-4: 0,0012; lr 1,5e-4 / mu 1e-4: 0,3893, 2000 / 2000 (Control cùng điểm 0,3969); lr 1,5e-4 / mu 1e-3: 0,2563; lr 5e-4 / mu 1e-4: 0,3503 (Control 0,3423); lr 5e-4 / mu 1e-3: 0,3261; lr 1,5e-3 / mu 1e-4 và mu 1e-3 không học được: 0,0003, 0,0000 | `test`, `formal` seed 43, 44 (4000 epoch, khoảng 16 giờ mỗi seed) |
+      | SNAG VRD-Trans Control, +D mean | Control **xong** (`author` seed 42, `test`, `formal` seed 43, 44); +D mean **xong** (`base`, `test`, `formal` seed 43, 44) | config gốc lr 1e-4 / margin 12 (không tune). Valid Control seed 42 / 43 / 44: 0,3759 / 0,3990 / 0,3776 (epoch tốt nhất 5900 / 6700 / 4900, đều dừng sớm); +D mean seed 42 / 43 / 44: 0,4041 / 0,3996 / 0,3920 (7800 / 7900 / 7900 trên 8000, không dừng sớm) | không |
 
       - **Test của các ô đã chọn (số đọc từ file hạng, trung bình hạng đầu và đuôi; số chính thức sẽ qua `e3_summary`):**
         MoMoK FB15k-237-IMG Control seed 42 / 43 / 44: 0,3602 / 0,3588 / 0,3587 (trung bình 0,3592); +D mean 0,3586 / 0,3550 /
@@ -1172,7 +1172,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         0,3459 / 0,3465 / 0,3467 (trung bình 0,3464; chênh −0,0001). SNAG FB15k-237-IMG +D mean seed 42 / 43 / 44: 0,3302 / 0,3299 / 0,3314 (trung bình 0,3305; Control
         0,3298, chênh +0,0007).
         NativE MKG-Y (1 seed): Control 0,3975, +D mean 0,3965 (−0,0010). NativE VRD-Trans seed 42: Control 0,4087,
-        +D mean 0,4106 (+0,0019). MoMoK VRD-Trans Control seed 42: 0,3963. SNAG FB15k-237-IMG Control seed 42 / 43 / 44: 0,3292 / 0,3302 / 0,3301 (trung bình 0,3298).
+        +D mean 0,4106 (+0,0019). MoMoK VRD-Trans Control seed 42 / 43 / 44: 0,3963 / 0,3919 / 0,3916 (trung bình 0,3933). NativE VRD-Trans +Dstat seed 42 / 43 / 44: 0,4056 / 0,4035 / 0,4029 (trung bình 0,4040). SNAG VRD-Trans (config gốc, không tune) Control seed 42 / 43 / 44: 0,3648 / 0,3873 / 0,3696 (trung bình 0,3739); +D mean seed 42 / 43: 0,3924 / 0,3878. NativE VRD-Trans +D mean seed 42 / 43 / 44: 0,4106 / 0,4044 / 0,4100 (trung bình 0,4083; Control seed 42 / 43 / 44: 0,4087 / 0,4075 / 0,4079, trung bình 0,4080). SNAG VRD-Trans +D mean seed 44: 0,3814 (trung bình 3 seed 0,3872). SNAG FB15k-237-IMG Control seed 42 / 43 / 44: 0,3292 / 0,3302 / 0,3301 (trung bình 0,3298).
       - **SNAG MKG-Y, test (1 seed, seed 42; số đọc từ file hạng, trung bình hạng đầu và đuôi):** Control 0,3981, +D mean
         0,3900, chênh **−0,0081**. Chưa đọc theo luật E3 (mức nhiễu P2.8 khoảng 0,001–0,003); đọc khi có đủ các ô.
       - MoMoK MKG-Y lr 1,5e-3 / mu 1e-3 không học được ở cả hai kịch bản (valid 0,0335 Control, 0,0142 +D mean). Điểm tốt
@@ -1206,7 +1206,31 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
         khớp tới 5 chữ số), lần cuối 21:10; `converge` Control vẫn chưa có. 16:30: MoMoK VRD-Trans Control `converge` ở epoch
         khoảng 3900 / 4000, valid tốt nhất 0,3993 ở epoch 2200 (hơn bản 2000 epoch 0,3969).
         13/12 lúc 02:15: hai lần MoMoK đang chạy (A1, A2) lưu trạng thái lần cuối lúc 00:47, trong khi bình thường khoảng 24
-        phút lưu một lần; NativE lần cuối 02:06; +Dstat `converge` chưa có.
+        phút lưu một lần; NativE lần cuối 02:06; +Dstat `converge` chưa có (sau đó cả hai chạy lại, lưu lúc 02:39 và 02:41).
+        13/12 lúc 14:40: hai lần MoMoK lưu trạng thái lần cuối lúc 13:15 (A2, lr 1,5e-3 / mu 1e-4) và 13:19 (A1, `formal`
+        seed 44), khoảng 12 giờ sau lần bấm lại, tức hết phiên. 14:38 có người chạy `test` MoMoK VRD-Trans Control lần nữa:
+        `cell.json` ghi lại, cùng lựa chọn. NativE: +Dstat `converge` xong 10:38, sau đó không có kết quả NativE nào; kết
+        quả gần nhất của B1 là `test` +D mean lúc 02:06.
+        14/12 lúc 20:40: xong MoMoK VRD-Trans Control (`formal` seed 44, 07:56) và NativE VRD-Trans +Dstat (`formal` seed 44,
+        19:17). MoMoK VRD-Trans +D mean xong lưới 6 / 6 (02:36), `edge` lr 5e-5 / mu 1e-4 lưu trạng thái lần cuối 09:38 rồi
+        dừng. SNAG VRD-Trans: Control `test` 22:15 ngày 13/12; +D mean `base` chạy từ 10:30 với `-resume`, lưu đều mỗi khoảng
+        10 phút lên `snag-resume` (chưa phải chạy tiếp lần nào). NativE Control, +D mean `formal`: vẫn chưa có lần nào.
+        15/12 lúc 19:15: SNAG VRD-Trans +D mean `base` xong 02:39 (chạy tiếp một lần ở epoch 7100, `resumed_at` trong bản ghi),
+        `test` 10:49. Lưu ý khi đọc: +D mean seed 42 chạy đủ 8000 epoch, epoch tốt nhất 7800 (10% cuối), còn Control seed 42
+        dừng sớm ở 6900 với 0,3759; Control seed 43 đã có 0,3990 ở epoch 6700, nên phần lớn chênh +0,028 của seed 42 có thể là
+        dao động giữa các seed; chỉ đọc khi đủ 3 seed. Ô không tune nên không áp luật hội tụ (ghi trong bài: +D mean chưa hội
+        tụ ở trần 8000). Control `formal` seed 43 dừng ở epoch 7100 lúc 08:48 (hết phiên), +D mean seed 43 đang chạy. MoMoK
+        +D mean: `edge` lr 5e-5 / mu 1e-4 xong 01:45 (0,0012); `edge` lr 1,5e-4 / mu 1e-5 lưu lần cuối 08:13 rồi dừng. NativE
+        +D mean `formal` seed 43 xong 09:58; Control `formal` vẫn chưa có lần nào.
+        16/12 lúc 06:40: xong SNAG VRD-Trans Control (`formal` seed 43 lúc 20:22 ngày 15/12, chạy tiếp hai lần ở epoch 5800 và
+        7100; seed 44 lúc 06:18) và NativE VRD-Trans +D mean (`formal` seed 44 lúc 23:17 ngày 15/12). SNAG +D mean seed 43 xong
+        01:59 (chạy tiếp ở epoch 1100); seed 44 bắt đầu 01:59, lưu lần cuối 02:20 ở epoch 200 rồi dừng. MoMoK +D mean `edge` lr
+        1,5e-4 / mu 1e-5 xong 20:49 ngày 15/12 và thành điểm chọn; `converge` 4000 epoch đang chạy. NativE Control `formal`: vẫn chưa có.
+        17/12 lúc 21:20: xong NativE VRD-Trans Control (`formal` seed 43, 44) và SNAG VRD-Trans +D mean (seed 44 lúc 00:48,
+        chạy tiếp ở epoch 200 và 7200). **Chạy trùng:** NativE Control seed 43 và 44 mỗi seed chạy trên hai sandbox (đẩy lên
+        15:45 và 18:22 ngày 16/12; 03:51 và 08:03 ngày 17/12), lần sau ghi đè lần trước, tốn khoảng 17 giờ GPU. MoMoK +D mean:
+        `converge` xong 01:47, `edge` thêm lr 1,5e-4 / mu 1e-6 xong 21:13 (0,3840, không đổi lựa chọn); còn `test`, `formal`.
+        E12 FB15k-237-IMG `rgb_only` đang tune (7 lần từ 13:14).
       - NativE VRD-Trans Control: lr 3e-5 / margin 8 cao hơn config gốc 0,037 trên valid, epoch tốt nhất 1000 / 1000 (sẽ có
         `edge` và `converge`). Trên FB15k-237-IMG, margin 8 cũng hơn margin 4.
       - Thời gian đo trên Molab, mỗi lần ở B: MoMoK FB15k-237-IMG 1,7 giờ; NativE FB15k-237-IMG 4,0 giờ (chấm valid
