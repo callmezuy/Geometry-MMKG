@@ -1,0 +1,9 @@
+data/FB15k-237-IMG: train pairs 221141, holdout 25095, valid 17455, relations 237, device cuda
+  const                0.0108 +- 0.0000  (3s)
+  text                 0.9529 +- 0.0012  (25s)
+  rgb                  0.8468 +- 0.0025  (46s)
+  depth                0.8227 +- 0.0055  (71s)
+  text+rgb             0.9499 +- 0.0013  (95s)
+  text+rgb+depth       0.9464 +- 0.0029  (129s)
+  rgb+depth            0.8521 +- 0.0075  (153s)
+wrote experiment_results/e14/fb_probe_linear.json  (2.6 min)

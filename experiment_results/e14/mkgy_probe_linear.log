@@ -1,0 +1,9 @@
+data/MKG-Y: train pairs 16732, holdout 1792, valid 2619, relations 28, device cuda
+  const                0.2974 +- 0.0000  (0s)
+  text                 0.7339 +- 0.0024  (8s)
+  rgb                  0.6450 +- 0.0020  (12s)
+  depth                0.6103 +- 0.0069  (15s)
+  text+rgb             0.7241 +- 0.0054  (20s)
+  text+rgb+depth       0.7191 +- 0.0111  (25s)
+  rgb+depth            0.6583 +- 0.0027  (29s)
+wrote experiment_results/e14/mkgy_probe_linear.json  (0.5 min)

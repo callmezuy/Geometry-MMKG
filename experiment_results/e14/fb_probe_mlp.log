@@ -1,0 +1,12 @@
+data/FB15k-237-IMG: train pairs 221141, holdout 25095, valid 17455, relations 237, device cuda
+  const                0.0108 +- 0.0000  (2s)
+  text                 0.9575 +- 0.0011  (39s)
+  rgb                  0.8797 +- 0.0046  (77s)
+  depth                0.8574 +- 0.0100  (109s)
+  text+rgb             0.9569 +- 0.0010  (154s)
+  text+rgb+depth       0.9530 +- 0.0023  (233s)
+  rgb+depth            0.8793 +- 0.0031  (276s)
+  R² rgb:depth    ridge 0.5959 (λ 1000)  mlp 0.5840  CKA 0.7920
+  R² depth:rgb    ridge 0.4920 (λ 1000)  mlp 0.5060  CKA 0.7920
+  R² rgb:text     ridge 0.1998 (λ 3162.28)  mlp 0.1959  CKA 0.1496
+wrote experiment_results/e14/fb_probe_mlp.json  (4.8 min)
