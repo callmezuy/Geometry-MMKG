@@ -1,0 +1,17 @@
+data/MKG-Y: train pairs 16732, holdout 1792, valid 2619, relations 28, device cuda
+  const                0.2974 +- 0.0000  (0s)
+  text                 0.7262 +- 0.0183  (6s)
+  rgb                  0.6607 +- 0.0066  (9s)
+  depth                0.6312 +- 0.0032  (13s)
+  text+rgb             0.7387 +- 0.0267  (17s)
+  text+rgb+depth       0.6921 +- 0.0027  (26s)
+  rgb+depth            0.6550 +- 0.0070  (30s)
+  dstat                0.4293 +- 0.0044  (35s)
+  text+rgb+dstat       0.7312 +- 0.0249  (39s)
+  rgb+dstat            0.6730 +- 0.0105  (41s)
+  R² rgb:depth    ridge 0.4977 (λ 1000)  mlp 0.4870  CKA 0.6688
+  R² depth:rgb    ridge 0.4474 (λ 1000)  mlp 0.4559  CKA 0.6688
+  R² rgb:text     ridge 0.1443 (λ 10000)  mlp 0.1334  CKA 0.1204
+  R² rgb:dstat    ridge 0.3338 (λ 1000)  mlp 0.3339  CKA 0.1797
+  R² depth:dstat  ridge 0.5637 (λ 316.228)  mlp 0.5614  CKA 0.2885
+wrote experiment_results/e14/mkgy_h2_probe_mlp.json  (0.9 min)

@@ -63,13 +63,23 @@ E13_CELLS = {
 }
 E13_VARIANT = {"grid25_stats": "depth_stats_only"}
 E13_TABLE = {"grid25_stats": ("geometry-e13/Spatial-VRD/depth_stats_grids.pt", "grid25")}
+# E14 H3 (docs/superpowers/specs/2026-12-19-e14-e15-why-depth-design.md 6.3): depth_stats_only fed the grid9 of each
+# box's own depth map (the box cropped and run through ZipDepth as an image of its own, scripts/e14_depth_tables.py
+# crop), tuned in geometry-e14/<dataset>/<cell>/. One plain [n_ent, 9] table for both VRD sets (key None).
+E14_CELLS = {
+    "Spatial-VRD": ("crop_stats",),
+    "Spatial-VRD-Trans": ("crop_stats",),
+}
+E14_VARIANT = {"crop_stats": "depth_stats_only"}
+E14_TABLE = {"crop_stats": ("geometry-e14/Spatial-VRD/ent_depth_stats_crop.pt", None)}
 CELLS = {
     "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"] + E12_CELLS["FB15k-237-IMG"],
     "FB15K-237-ind": MMKG_CELLS,
     "MKG-Y": MMKG_CELLS + E12_CELLS["MKG-Y"],
     "Spatial-VRD": (VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"] + E12_CELLS["Spatial-VRD"]
-                    + E13_CELLS["Spatial-VRD"]),
-    "Spatial-VRD-Trans": VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"] + E13_CELLS["Spatial-VRD-Trans"],
+                    + E13_CELLS["Spatial-VRD"] + E14_CELLS["Spatial-VRD"]),
+    "Spatial-VRD-Trans": (VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"] + E13_CELLS["Spatial-VRD-Trans"]
+                          + E14_CELLS["Spatial-VRD-Trans"]),
     "Spatial-VG": ("no_depth", "fixed", "depth_stats_only"),
 }
 FT_MMKG_CELLS = ("no_depth", "depth")
@@ -115,6 +125,8 @@ def cell_variant(cell):
         return E11_VARIANT[cell]
     if cell in E13_VARIANT:
         return E13_VARIANT[cell]
+    if cell in E14_VARIANT:
+        return E14_VARIANT[cell]
     return TABLE_VARIANT if cell in BOX_CELLS or cell == BOXNORM_CELL else cell
 
 
@@ -124,6 +136,10 @@ def is_e11(cell):
 
 def is_e13(cell):
     return cell in E13_VARIANT
+
+
+def is_e14(cell):
+    return cell in E14_VARIANT
 
 
 def source_dir(dataset, cell, model="geometry"):
@@ -139,6 +155,8 @@ def source_dir(dataset, cell, model="geometry"):
         return f"geometry-e11/{dataset}/{cell}"
     if is_e13(cell):
         return f"geometry-e13/{dataset}/{cell}"
+    if is_e14(cell):
+        return f"geometry-e14/{dataset}/{cell}"
     return f"geometry-tune/{dataset}"
 
 

@@ -56,7 +56,10 @@ PAIRS = {
             ("dav2_stats", "depth_stats_only", "E11: DAV2 vs ZipDepth"),
             ("dav2_box_grid9", "box", "E11: C4 with DAV2 (depth beyond the box)"),
             ("dav2_box_grid9", "box_grid9", "E11: DAV2 vs ZipDepth with the box (reported only)"),
-            ("grid25_stats", "depth_stats_only", "E13 7.4: 25 vs 9 depth numbers (sensitivity only)")],
+            ("grid25_stats", "depth_stats_only", "E13 7.4: 25 vs 9 depth numbers (sensitivity only)"),
+            ("crop_stats", "no_depth", "E14 H3: depth of the box crop alone vs nothing"),
+            ("depth_stats_only", "crop_stats", "E14 H3: depth in the shared scene vs the box crop alone"),
+            ("boxnorm", "crop_stats", "E14 H3: per-box scale in the scene vs the box crop alone (reported only)")],
     "vg": [("depth_stats_only", "no_depth", "depth (main model)"),
            ("fixed", "no_depth", "depth (with the depth vector)"),
            ("fixed", "depth_stats_only", "depth vector, with depth statistics")],
@@ -249,6 +252,27 @@ def read_e13_grid(v):
         return "finer grid adds", (f"a 25-number grid adds to the 9 numbers on both sets ({detail}); reported as a "
                                    "sensitivity analysis, the main model keeps 9 numbers (fixed before test)")
     return "9 numbers enough", f"9 depth numbers are enough ({detail})"
+
+
+E14_CROP = ("crop_stats", "no_depth")
+E14_SCENE = ("depth_stats_only", "crop_stats")
+
+
+def read_e14_scene(v):
+    """{VRD dataset: {pair: verdict}} for E14_CROP and E14_SCENE -> (status, text), E14 spec 8.3 (H3: is the shared
+    scene needed for depth to help?)."""
+    miss = [d for d in VRD_SETS if d not in v or any(p not in v[d] for p in (E14_CROP, E14_SCENE))]
+    if miss:
+        return "incomplete", f"E14 H3 needs crop_stats - no_depth and depth_stats_only - crop_stats on {', '.join(miss)}"
+    detail = ", ".join(f"{d}: crop_stats - no_depth {v[d][E14_CROP]}, depth_stats_only - crop_stats {v[d][E14_SCENE]}"
+                       for d in VRD_SETS)
+    if all(v[d][E14_CROP] == "equal" and v[d][E14_SCENE] == "yes" for d in VRD_SETS):
+        return "shared scene needed", ("with each object's depth estimated from its own box crop (the MMKG condition) "
+                                       f"the gain of depth is gone; depth helps only within a shared scene ({detail})")
+    if all(v[d][E14_CROP] == "yes" for d in VRD_SETS):
+        return "shared scene not needed", ("the depth of an object on its own still helps; the MMKG result must be "
+                                           f"explained by H1 / H2 / the relation types, not by H3 ({detail})")
+    return "inconsistent", f"not consistent, per set: {detail}"
 
 
 def read_e11_c2(verdict):
@@ -504,6 +528,9 @@ def _claims(data, datasets, kinds, model="geometry"):
         if any(have(d, "grid25_stats", "depth_stats_only") for d in VRD_SETS):
             lines.append(read_e13_grid({d: verdict_of(d, "grid25_stats", "depth_stats_only") for d in VRD_SETS
                                         if have(d, "grid25_stats", "depth_stats_only")}))
+        if any(have(d, *E14_CROP) for d in VRD_SETS):
+            lines.append(read_e14_scene({d: {p: verdict_of(d, *p) for p in (E14_CROP, E14_SCENE) if have(d, *p)}
+                                         for d in VRD_SETS}))
     if have("FB15k-237-IMG", "fixed_dav2", "no_depth"):
         lines.append(read_e11_c2(verdict_of("FB15k-237-IMG", "fixed_dav2", "no_depth")))
     if not lines:

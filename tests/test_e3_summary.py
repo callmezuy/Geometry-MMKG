@@ -79,6 +79,20 @@ def test_e11_readers():
                   {d: "yes (negative)" for d in vrd}):
         assert es.read_e13_grid(other)[0] == "9 numbers enough", other
     assert es.read_e13_grid({vrd[0]: "yes"})[0] == "incomplete"
+    # E14 H3 (spec 2026-12-19 8.3): own-crop depth equal to nothing and the shared scene better than the own crop on
+    # both VRD sets -> the shared scene is needed; own-crop depth better than nothing on both -> it is not
+    A, B = ("crop_stats", "no_depth"), ("depth_stats_only", "crop_stats")
+    for p in (A, B, ("boxnorm", "crop_stats")):
+        assert p in [q[:2] for q in es.PAIRS["vrd"]], p
+    assert es.read_e14_scene({d: {A: "equal", B: "yes"} for d in vrd})[0] == "shared scene needed"
+    for b in ("equal", "unclear", "yes (negative)", "yes"):
+        assert es.read_e14_scene({d: {A: "yes", B: b} for d in vrd})[0] == "shared scene not needed", b
+    for other in ({d: {A: "equal", B: "equal"} for d in vrd}, {d: {A: "unclear", B: "yes"} for d in vrd},
+                  {vrd[0]: {A: "equal", B: "yes"}, vrd[1]: {A: "yes", B: "equal"}},
+                  {d: {A: "yes (negative)", B: "yes"} for d in vrd}):
+        assert es.read_e14_scene(other)[0] == "inconsistent", other
+    assert es.read_e14_scene({vrd[0]: {A: "equal", B: "yes"}})[0] == "incomplete"
+    assert es.read_e14_scene({vrd[0]: {A: "equal"}, vrd[1]: {A: "equal", B: "yes"}})[0] == "incomplete"
     assert es.read_e11_c2("equal")[0] == "holds"
     assert es.read_e11_c2("yes")[0] == "rewrite" and es.read_e11_c2("yes (negative)")[0] == "rewrite"
     assert es.read_e11_c2("unclear")[0] == "report as is"
