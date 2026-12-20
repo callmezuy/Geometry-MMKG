@@ -102,16 +102,43 @@ Sandbox nào xong phần cố định trước thì lấy ô ở đây, theo lu�
 |---|---|---|---|
 | 1 | E12 Spatial-VRD: `rgb_only`, `depth_alone_stats` (tune + 3 seed) | 3–5 | xong 06/12/2026 |
 | 2 | E12 MKG-Y: `text_only` (tune + 1 seed) | 2–3 | xong 06/12/2026 |
-| 3 | MoMoK VRD-Trans dmean (ô baseline dài nhất, mỗi lần khoảng 8,5 giờ) | 75–120 | A2 (12/12/2026) |
-| 4 | SNAG VRD-Trans control: config gốc, không tune (quyết 13/12/2026). Seed 42 đã có; còn `test` → `formal` (seed 43, 44) | 23–27 | |
-| 5 | SNAG VRD-Trans dmean: config gốc, không tune. `base` (một lần, seed 42) → `test` → `formal` | 34–40 | |
-| 6 | E12 FB15k-237-IMG: `rgb_only` (tune + 3 seed); sau khi các ô baseline FB15k-237-IMG xong | khoảng 7 | |
+| 3 | MoMoK VRD-Trans dmean (ô baseline dài nhất, mỗi lần khoảng 8,5 giờ) | 75–120 | xong 19/12/2026 (A2, rồi `test` và `formal` ở B1) |
+| 4 | SNAG VRD-Trans control: config gốc, không tune (quyết 13/12/2026). Seed 42 đã có; còn `test` → `formal` (seed 43, 44) | 23–27 | xong 16/12/2026 |
+| 5 | SNAG VRD-Trans dmean: config gốc, không tune. `base` (một lần, seed 42) → `test` → `formal` | 34–40 | xong 17/12/2026 |
+| 6 | E12 FB15k-237-IMG: `rgb_only` (tune + 3 seed); sau khi các ô baseline FB15k-237-IMG xong | khoảng 7 | B2 (17/12/2026): tune xong, E3 ngày 20/12 (mục 6b) |
 | 7 | ~~E12 FB15K-237-ind: `text_only`~~ không chạy: điều kiện mục 6.3 không xảy ra (MKG-Y `no_depth` − `text_only` "có", 06/12/2026) | 0 | |
 | 8 | ~~E13 KGC 3D (`box_geo3d`, `geo3d`)~~ không chạy: probe 3D không qua cổng 7.1 (07/12/2026) | 0 | |
-| 9 | Feature-TransE MMKG: FB15k-237-IMG (3 seed), MKG-Y (1 seed), FB15K-237-ind (3 seed); `no_depth`, `depth`. Notebook `geometry.py`, chọn mô hình Feature-TransE ở ô Tune rồi ô E3 (thêm 11/12/2026, người dùng duyệt: họ mô hình cùng đặc trưng với GeometryMMKG cho C2) | khoảng 20 | |
-| 10 | MKGformer config gốc trên FB15k-237-IMG và MKG-Y (mốc tham chiếu, không tune, không có bản +D). **Chưa có notebook**: cần transformers 4.x + Lightning 1.x (Molab có transformers 5.x), `scripts/patch_mkgformer.py` đã có. Chỉ lấy khi chủ repo báo notebook đã xong và đã kiểm | 7–10 | |
-| 11 | Feature-TransE Spatial-VG: tune 3 biến thể + 1 seed (chỉ báo, không vào kết luận) | khoảng 16 | |
-| 12 | E13 độ mịn: `grid25_stats` trên Spatial-VRD và VRD-Trans (ô "▶ Chạy tune E13", rồi ô `grid25_stats` ở phần E3). Cổng probe 7.3 đã qua sát ngưỡng ngày 06/12/2026; chỉ là phân tích độ nhạy, nên đứng cuối (người dùng duyệt 06/12/2026) | 4–8 | |
+| 9 | Feature-TransE MMKG: FB15k-237-IMG (3 seed), MKG-Y (1 seed), FB15K-237-ind (3 seed); `no_depth`, `depth`. Notebook `geometry.py`, chọn mô hình Feature-TransE ở ô Tune rồi ô E3 (thêm 11/12/2026, người dùng duyệt: họ mô hình cùng đặc trưng với GeometryMMKG cho C2) | khoảng 20 | xong 20/12/2026 (FB15k-237-IMG A1, FB15K-237-ind A2 ngày 19/12; MKG-Y A2 ngày 20/12) |
+| 10 | MKGformer config gốc, **chỉ FB15k-237-IMG, seed 42** (bản giới hạn, người dùng duyệt 19/12/2026; không chạy VRD-Trans, MKG-Y). Mốc tham chiếu, không tune, không có bản +D. **Chưa có notebook**: cần transformers 4.x + Lightning 1.x (Molab có transformers 5.x), `scripts/patch_mkgformer.py` đã có. Chỉ lấy khi chủ repo báo notebook đã xong và đã kiểm | 6–7 | A2, sau MKG-Y của ô 9 (mục 6b) |
+| 11 | Feature-TransE Spatial-VG: tune 3 biến thể + 1 seed (chỉ báo, không vào kết luận) | khoảng 16 | tạm dừng trên Molab (19/12/2026, mục 6b) |
+| 12 | E13 độ mịn: `grid25_stats` trên Spatial-VRD và VRD-Trans (ô "▶ Chạy tune E13", rồi ô `grid25_stats` ở phần E3). Cổng probe 7.3 đã qua sát ngưỡng ngày 06/12/2026; chỉ là phân tích độ nhạy, nên đứng cuối (người dùng duyệt 06/12/2026) | 4–8 | tạm dừng trên Molab (19/12/2026, mục 6b) |
+
+## 6b. Chạy thưa (từ 19/12/2026, người dùng duyệt)
+
+Để giảm mức dùng GPU trên Molab, từ 19/12/2026 chạy theo bốn luật:
+
+1. **Từ 20/12, mỗi tài khoản chỉ một sandbox chạy.** Tài khoản A: A2. Tài khoản B: B2. A1 và B1 nghỉ.
+2. **Mỗi sandbox tối đa một phiên mỗi ngày.** Hết phiên (12 giờ) thì để sang ngày hôm sau mới mở lại, không mở lại ngay.
+3. **Hết việc thì dừng phiên ngay**, không để chạy cho đủ 12 giờ.
+4. **Không lấy việc mới ngoài bảng dưới.** Ô 11 và ô 12 ở mục 6 tạm dừng trên Molab.
+
+Tình hình lúc lập lịch (19/12/2026 khoảng 23:00, từ HF): MoMoK VRD-Trans dmean xong `formal` (seed 44 xong 20:07), nên đủ
+19 / 19 ô baseline. Feature-TransE FB15k-237-IMG và FB15K-237-ind xong E3 (sáng 19/12). E12 FB15k-237-IMG `rgb_only`
+chưa có lần E3 nào.
+
+| Ngày | Tài khoản A | Tài khoản B |
+|---|---|---|
+| 20/12 | A2: **Feature-TransE MKG-Y** (ô 9): tune `no_depth`, `depth`, rồi E3 seed 42. **Xong 18:06 ngày 20/12** | B2: E12 FB15k-237-IMG `rgb_only` E3 (3 seed, khoảng 2–3 giờ). Xong thì tài khoản B dừng hẳn |
+| 21/12 | A2: **MKGformer** (ô 10) khi chủ repo báo notebook đã kiểm | nghỉ |
+| 22/12 | A2: MKGformer nếu chưa chạy | nghỉ |
+
+**Trần cho hai việc thêm:**
+- **Feature-TransE MKG-Y:** tối đa 2 phiên. Ước gọn trong 1 phiên (MKG-Y nhỏ hơn FB15k-237-IMG nhiều); phiên đầu cho số đo thật.
+- **MKGformer:** chỉ FB15k-237-IMG, config gốc, seed 42. Tối đa một lần chạy thử vài phút và **một phiên** chạy thật (ước 6–7
+  giờ: pretrain 15 epoch, rồi 12 epoch × khoảng 26 phút). Nếu lần chạy thử ước quá 11 giờ, hoặc môi trường không chạy được
+  trên GPU của Molab, thì bỏ và dùng số trong paper.
+
+Sau khi ba việc trên xong (dự kiến khoảng 22/12), Molab dừng hẳn.
 
 ## 7. Ước lượng tổng
 

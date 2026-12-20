@@ -46,7 +46,7 @@ ROWS_IND = [
     ("CMR không kNN", "cmr/{d}/*/eval/noknn", IND),
     ("NativE / SNAG / MoMoK (nguyên bản, 1 seed)", None, IND),
     ("Feature-TransE", "feature-transe-e3/{d}/no_depth", IND),
-    ("Feature-TransE+D", "feature-transe-e3/{d}/depth", ("Spatial-VRD",)),
+    ("Feature-TransE+D", "feature-transe-e3/{d}/depth", IND),
     ("Feature-TransE+Dstat", "feature-transe-e3/{d}/depth_stats_only", ("Spatial-VRD",)),
     ("GeometryMMKG w/o Depth", "geometry-e3/{d}/no_depth", IND),
     ("GeometryMMKG (depth map)", "geometry-e3/{d}/fixed", IND),
@@ -58,11 +58,10 @@ ROWS_IND = [
 # why a cell has no number (filled by hand; checked against the HF listing on the date in the output)
 _FT = "chưa chạy (bể chung, ô 9: Feature-TransE MMKG)"
 NOTES = {
-    ("MKGformer", "*"): "chưa chạy: chưa có notebook (cần transformers 4.x + Lightning 1.x); bể chung ô 10, chỉ FB15k-237-IMG và MKG-Y",
-    ("MKGformer", "Spatial-VRD-Trans"): "không chạy: bể chung chỉ có FB15k-237-IMG và MKG-Y",
+    ("MKGformer", "*"): "không chạy: bản giới hạn (19/12/2026) chỉ chạy FB15k-237-IMG, seed 42",
+    ("MKGformer", "FB15k-237-IMG"): "chưa chạy: chưa có notebook (cần transformers 4.x + Lightning 1.x); bản giới hạn, seed 42, config gốc",
     ("Feature-TransE", "FB15k-237-IMG"): _FT, ("Feature-TransE", "MKG-Y"): _FT, ("Feature-TransE", "FB15K-237-ind"): _FT,
     ("Feature-TransE+D", "FB15k-237-IMG"): _FT, ("Feature-TransE+D", "MKG-Y"): _FT,
-    ("MoMoK+D(mean)", "Spatial-VRD-Trans"): "chọn xong (lần chạy lại 4000 epoch lr 1,5e-4 / mu 1e-5); còn `test`, `formal` seed 43, 44",
     ("NativE / SNAG / MoMoK (nguyên bản, 1 seed)", "*"): "chưa chạy (P4.1b / P4.3: mô hình embedding ID trên thực thể chưa thấy)",
 }
 RUNNING = {}

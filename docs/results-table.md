@@ -1,6 +1,6 @@
 # Kết quả test: bảng so sánh
 
-Sinh bằng `scripts/results_table.py` lúc 17/12/2026 21:24 (giờ máy) từ file rank test trên HF `callmezuy/geometry-mmkg-results`; chạy lại script khi có kết quả mới. Không chép số nào bằng tay.
+Sinh bằng `scripts/results_table.py` lúc 20/12/2026 18:57 (giờ máy) từ file rank test trên HF `callmezuy/geometry-mmkg-results`; chạy lại script khi có kết quả mới. Không chép số nào bằng tay.
 
 - Giao thức: link prediction có lọc (filtered), xếp hạng cả head lẫn tail trên toàn bộ thực thể, không ràng buộc type, luật nửa hạng khi bằng điểm (GeometryMMKG FB15k-237-IMG / MKG-Y: file `_tiehalf`). Checkpoint chọn theo MRR valid, test chạy một lần. Baseline dùng cấu hình đã tune theo cùng ngân sách (P4.0), trừ ô có †.
 - MRR và Hits@k nhân 100; MR giữ nguyên. Số là trung bình ± độ lệch chuẩn (mẫu) qua n seed; seed dự kiến: FB15k-237-IMG, Spatial-VRD-Trans, FB15K-237-ind, Spatial-VRD 3 seed (42, 43, 44); MKG-Y 1 seed (42).
@@ -20,8 +20,8 @@ Sinh bằng `scripts/results_table.py` lúc 17/12/2026 21:24 (giờ máy) từ f
 | MoMoK | 3 | **35.92 ± 0.09** | 168.6 ± 3.3 | **26.51 ± 0.08** | **39.51 ± 0.09** | **54.92 ± 0.04** |
 | MoMoK+D(mean) | 3 | 35.67 ± 0.18 | 172.2 ± 2.7 | 26.29 ± 0.14 | 39.23 ± 0.25 | 54.51 ± 0.32 |
 | MKGformer | – | – | – | – | – | – |
-| Feature-TransE | – | – | – | – | – | – |
-| Feature-TransE+D | – | – | – | – | – | – |
+| Feature-TransE | 3 | 31.00 ± 0.11 | 155.3 ± 1.1 | 22.59 ± 0.21 | 33.41 ± 0.14 | 48.19 ± 0.19 |
+| Feature-TransE+D | 3 | 31.11 ± 0.16 | 163.9 ± 1.9 | 22.99 ± 0.15 | 33.44 ± 0.13 | 47.48 ± 0.27 |
 | GeometryMMKG w/o Depth | 3 | 32.50 ± 0.04 | 147.7 ± 0.7 | 23.74 ± 0.13 | 35.36 ± 0.10 | 50.25 ± 0.03 |
 | GeometryMMKG (depth map) | 3 | 32.61 ± 0.17 | **147.5 ± 1.2** | 23.78 ± 0.24 | 35.59 ± 0.13 | 50.49 ± 0.15 |
 
@@ -36,8 +36,8 @@ Sinh bằng `scripts/results_table.py` lúc 17/12/2026 21:24 (giờ máy) từ f
 | MoMoK | 1 | 37.66 | 2659.4 | 34.79 | 39.34 | 42.53 |
 | MoMoK+D(mean) | 1 | 37.90 | 2683.9 | **35.22** | 39.24 | 42.79 |
 | MKGformer | – | – | – | – | – | – |
-| Feature-TransE | – | – | – | – | – | – |
-| Feature-TransE+D | – | – | – | – | – | – |
+| Feature-TransE | 1 | 35.93 | 594.2 | 31.54 | 37.42 | 43.58 |
+| Feature-TransE+D | 1 | 35.30 | 663.6 | 31.26 | 37.14 | 42.06 |
 | GeometryMMKG w/o Depth | 1 | 39.80 | **328.6** | 34.45 | 41.08 | 50.02 |
 | GeometryMMKG (depth map) | 1 | 39.52 | 361.5 | 33.83 | 41.63 | **50.04** |
 
@@ -51,7 +51,7 @@ Sinh bằng `scripts/results_table.py` lúc 17/12/2026 21:24 (giờ máy) từ f
 | SNAG | 3† | 37.39 ± 1.19 | 634.2 ± 51.5 | 20.38 ± 1.89 | 47.87 ± 0.58 | **72.39 ± 0.09** |
 | SNAG+D(mean) | 3† | 38.72 ± 0.55 | 652.7 ± 57.4 | 23.89 ± 2.07 | 46.46 ± 1.44 | 71.42 ± 0.87 |
 | MoMoK | 3 | 39.33 ± 0.26 | 10683.2 ± 706.4 | **31.55 ± 0.16** | 44.24 ± 0.30 | 54.23 ± 0.42 |
-| MoMoK+D(mean) | – | – | – | – | – | – |
+| MoMoK+D(mean) | 3 | 38.27 ± 0.90 | 13088.8 ± 563.6 | 31.09 ± 0.59 | 43.06 ± 1.02 | 51.50 ± 1.69 |
 | MKGformer | – | – | – | – | – | – |
 | Feature-TransE | 3 | 37.97 ± 0.15 | 419.8 ± 8.8 | 27.65 ± 0.18 | 43.07 ± 0.17 | 57.86 ± 0.10 |
 | Feature-TransE+D | 3 | 38.97 ± 0.43 | 508.2 ± 31.0 | 28.87 ± 0.40 | 44.10 ± 0.54 | 58.23 ± 0.44 |
@@ -64,16 +64,11 @@ Sinh bằng `scripts/results_table.py` lúc 17/12/2026 21:24 (giờ máy) từ f
 
 Ghi chú:
 
-- **MKGformer, FB15k-237-IMG:** chưa chạy: chưa có notebook (cần transformers 4.x + Lightning 1.x); bể chung ô 10, chỉ FB15k-237-IMG và MKG-Y.
-- **Feature-TransE, FB15k-237-IMG:** chưa chạy (bể chung, ô 9: Feature-TransE MMKG).
-- **Feature-TransE+D, FB15k-237-IMG:** chưa chạy (bể chung, ô 9: Feature-TransE MMKG).
-- **MKGformer, MKG-Y:** chưa chạy: chưa có notebook (cần transformers 4.x + Lightning 1.x); bể chung ô 10, chỉ FB15k-237-IMG và MKG-Y.
-- **Feature-TransE, MKG-Y:** chưa chạy (bể chung, ô 9: Feature-TransE MMKG).
-- **Feature-TransE+D, MKG-Y:** chưa chạy (bể chung, ô 9: Feature-TransE MMKG).
+- **MKGformer, FB15k-237-IMG:** chưa chạy: chưa có notebook (cần transformers 4.x + Lightning 1.x); bản giới hạn, seed 42, config gốc.
+- **MKGformer, MKG-Y:** không chạy: bản giới hạn (19/12/2026) chỉ chạy FB15k-237-IMG, seed 42.
 - † **SNAG, Spatial-VRD-Trans:** config gốc, không tune (luật ngân sách epoch không cho B; quyết 13/12/2026).
 - † **SNAG+D(mean), Spatial-VRD-Trans:** config gốc, không tune; epoch tốt nhất trong 10% cuối của trần 8000 (chưa hội tụ).
-- **MoMoK+D(mean), Spatial-VRD-Trans:** chọn xong (lần chạy lại 4000 epoch lr 1,5e-4 / mu 1e-5); còn `test`, `formal` seed 43, 44.
-- **MKGformer, Spatial-VRD-Trans:** không chạy: bể chung chỉ có FB15k-237-IMG và MKG-Y.
+- **MKGformer, Spatial-VRD-Trans:** không chạy: bản giới hạn (19/12/2026) chỉ chạy FB15k-237-IMG, seed 42.
 - † **GeometryMMKG (depth map), Spatial-VRD-Trans:** cận dưới: epoch tốt nhất 200 / 200.
 - † **GeometryMMKG+Dstat, Spatial-VRD-Trans:** cận dưới: epoch tốt nhất 200 / 200.
 
@@ -86,7 +81,8 @@ Ghi chú:
 | CMR + kNN (bản của bài báo) | 1† | **36.81** | **138.9** | **26.65** | **41.58** | **56.67** |
 | CMR không kNN | 1† | 25.81 | 203.4 | 17.53 | 28.27 | 42.19 |
 | NativE / SNAG / MoMoK (nguyên bản, 1 seed) | – | – | – | – | – | – |
-| Feature-TransE | – | – | – | – | – | – |
+| Feature-TransE | 3 | 19.80 ± 0.18 | 294.4 ± 20.9 | 13.47 ± 0.12 | 20.77 ± 0.26 | 32.17 ± 0.33 |
+| Feature-TransE+D | 3 | 18.98 ± 0.17 | 382.2 ± 41.0 | 12.83 ± 0.15 | 19.91 ± 0.25 | 30.96 ± 0.31 |
 | GeometryMMKG w/o Depth | 3 | 23.73 ± 0.08 | 212.0 ± 0.6 | 16.01 ± 0.04 | 25.32 ± 0.13 | 39.47 ± 0.17 |
 | GeometryMMKG (depth map) | 3 | 23.76 ± 0.07 | 216.7 ± 1.1 | 16.10 ± 0.09 | 25.48 ± 0.04 | 39.25 ± 0.37 |
 
@@ -111,7 +107,6 @@ Ghi chú:
 - † **CMR + kNN (bản của bài báo), FB15K-237-ind:** bộ nhớ kNN chứa cả bộ ba test (như code gốc); 1 lần chạy, config gốc.
 - † **CMR không kNN, FB15K-237-ind:** 1 lần chạy, config gốc.
 - **NativE / SNAG / MoMoK (nguyên bản, 1 seed), FB15K-237-ind:** chưa chạy (P4.1b / P4.3: mô hình embedding ID trên thực thể chưa thấy).
-- **Feature-TransE, FB15K-237-ind:** chưa chạy (bể chung, ô 9: Feature-TransE MMKG).
 - † **CMR + kNN (bản của bài báo), Spatial-VRD:** bộ nhớ kNN chứa cả bộ ba test (như code gốc); 1 lần chạy, config gốc.
 - † **CMR không kNN, Spatial-VRD:** 1 lần chạy, config gốc.
 - **NativE / SNAG / MoMoK (nguyên bản, 1 seed), Spatial-VRD:** chưa chạy (P4.1b / P4.3: mô hình embedding ID trên thực thể chưa thấy).
