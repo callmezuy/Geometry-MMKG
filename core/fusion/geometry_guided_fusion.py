@@ -197,9 +197,10 @@ class GeometryGuidedFusion(nn.Module):
             self.depth_stats_proj = nn.Linear(depth_stats_dim, dim, bias=False)
             nn.init.zeros_(self.depth_stats_proj.weight)
 
-    def forward(self, text, rgb, depth, mask=None, rel=None, geo=None):
+    def forward(self, text, rgb, depth, mask=None, rel=None, geo=None, return_keep=False):
         """text, rgb, depth: [B, d]; mask: bool [B] (True = has an image); rel: long [B] (rel_gate only);
-        geo: [B, k] standardised depth statistics (depth_stats only)."""
+        geo: [B, k] standardised depth statistics (depth_stats only). return_keep: return (h, keep), keep = bool [B]
+        entities whose depth statistics are used in this pass (image present with learned_mask, depth not dropped)."""
         if "text" in self.drop_modalities:
             text = torch.zeros_like(text)
         if "rgb" in self.drop_modalities:
@@ -213,14 +214,17 @@ class GeometryGuidedFusion(nn.Module):
                 raise ValueError("missing_mode='learned_mask' needs the image mask (ent_img_mask.pt)")
             v = torch.where(mask.to(v.device).unsqueeze(-1), v, self.missing_vision.expand_as(v))
         h = self.text_vision(text, v)
+        keep = torch.ones(len(h), dtype=torch.bool, device=h.device)
+        if self.missing_mode == "learned_mask":
+            if mask is not None:
+                keep &= mask.to(h.device)
+            elif self.depth_stats_proj is not None or return_keep:
+                raise ValueError("missing_mode='learned_mask' needs the image mask for the depth-statistics term")
+        if drop is not None:
+            keep &= ~drop
         if self.depth_stats_proj is not None:
             if geo is None:
                 raise ValueError("a model with depth_stats needs the depth statistics (geo)")
             g = self.depth_stats_proj(geo.to(h.device))
-            keep = torch.ones(len(h), dtype=torch.bool, device=h.device)
-            if self.missing_mode == "learned_mask":
-                keep &= mask.to(h.device)
-            if drop is not None:
-                keep &= ~drop
             h = h + g * keep.unsqueeze(-1)
-        return h
+        return (h, keep) if return_keep else h

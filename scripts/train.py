@@ -323,6 +323,21 @@ def depth_stats_norm(model, feats):
     return float(g.norm(dim=1).mean())
 
 
+@torch.no_grad()
+def depth_pair_norm(model, feats, triples):
+    """Mean |pair term| of the E15 depth pair term (depth_stats_mlp) over a fixed sample of training triples (0 for a
+    pair without an image on both sides). None for a model without the term."""
+    if getattr(model, "pair_scorer", None) is None:
+        return None
+    rows = torch.randperm(len(triples), generator=torch.Generator().manual_seed(0))[:GATE_SAMPLE]
+    h, r, t = (triples[rows, i] for i in range(3))
+    dev = model.relation_embeddings.weight.device
+    s = model.depth_pair_score(feats.gather_geo(h).to(dev), feats.gather_geo(t).to(dev),
+                               feats.mask[h.to(feats.mask.device)].to(dev), feats.mask[t.to(feats.mask.device)].to(dev),
+                               r.to(dev))
+    return float(s.abs().mean())
+
+
 def aux_entity_image(data_dir, model):
     """Image id of every entity for the E1 auxiliary metrics (scene graphs only), or None: the MMKG datasets, and
     relation-conditioned models (not supported by the auxiliary metrics)."""
@@ -501,13 +516,15 @@ def main(argv=None):
             row["valid"] = m
             row["gate"] = gate_stats(model, feats, n_rel) if is_geo else None
             row["depth_stats_norm"] = depth_stats_norm(model, feats) if is_geo else None
+            row["depth_pair_norm"] = depth_pair_norm(model, feats, train) if is_geo else None
             g = row["gate"]
             gate_txt = "" if g is None else (
                 f" | depth weight {g['mean']:.3f}"
                 + (f" (sd entities {g['std_entities']:.3f}" if "std_entities" in g else "")
                 + (f", sd relations {g['std_relations']:.3f}" if "std_relations" in g else "")
-                + (")" if "std_entities" in g else "")) + (
-                "" if row["depth_stats_norm"] is None else f" | |W_s s| {row['depth_stats_norm']:.3f}")
+                + (")" if "std_entities" in g else ""))
+            gate_txt += ("" if row["depth_stats_norm"] is None else f" | |W_s s| {row['depth_stats_norm']:.3f}") + (
+                "" if row["depth_pair_norm"] is None else f" | |pair| {row['depth_pair_norm']:.3f}")
             print(f"valid @ epoch {epoch}: {format_metrics(m)}{gate_txt}", flush=True)
             if format_aux_metrics(m):
                 print(f"  {format_aux_metrics(m)}", flush=True)

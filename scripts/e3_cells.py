@@ -72,14 +72,21 @@ E14_CELLS = {
 }
 E14_VARIANT = {"crop_stats": "depth_stats_only"}
 E14_TABLE = {"crop_stats": ("geometry-e14/Spatial-VRD/ent_depth_stats_crop.pt", None)}
+# E15 H4 (same spec 7.3): the variant depth_stats_mlp (depth_stats_only + a relation-specific non-linear depth term,
+# core/models/depth_pair.py) with the dataset's own depth table, tuned in geometry-e15/<dataset>/<cell>/.
+E15_CELLS = {
+    "Spatial-VRD": ("depth_stats_mlp",),
+    "Spatial-VRD-Trans": ("depth_stats_mlp",),
+}
+E15_VARIANT = {"depth_stats_mlp": "depth_stats_mlp"}
 CELLS = {
     "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"] + E12_CELLS["FB15k-237-IMG"],
     "FB15K-237-ind": MMKG_CELLS,
     "MKG-Y": MMKG_CELLS + E12_CELLS["MKG-Y"],
     "Spatial-VRD": (VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"] + E12_CELLS["Spatial-VRD"]
-                    + E13_CELLS["Spatial-VRD"] + E14_CELLS["Spatial-VRD"]),
+                    + E13_CELLS["Spatial-VRD"] + E14_CELLS["Spatial-VRD"] + E15_CELLS["Spatial-VRD"]),
     "Spatial-VRD-Trans": (VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"] + E13_CELLS["Spatial-VRD-Trans"]
-                          + E14_CELLS["Spatial-VRD-Trans"]),
+                          + E14_CELLS["Spatial-VRD-Trans"] + E15_CELLS["Spatial-VRD-Trans"]),
     "Spatial-VG": ("no_depth", "fixed", "depth_stats_only"),
 }
 FT_MMKG_CELLS = ("no_depth", "depth")
@@ -127,6 +134,8 @@ def cell_variant(cell):
         return E13_VARIANT[cell]
     if cell in E14_VARIANT:
         return E14_VARIANT[cell]
+    if cell in E15_VARIANT:
+        return E15_VARIANT[cell]
     return TABLE_VARIANT if cell in BOX_CELLS or cell == BOXNORM_CELL else cell
 
 
@@ -140,6 +149,10 @@ def is_e13(cell):
 
 def is_e14(cell):
     return cell in E14_VARIANT
+
+
+def is_e15(cell):
+    return cell in E15_VARIANT
 
 
 def source_dir(dataset, cell, model="geometry"):
@@ -157,6 +170,8 @@ def source_dir(dataset, cell, model="geometry"):
         return f"geometry-e13/{dataset}/{cell}"
     if is_e14(cell):
         return f"geometry-e14/{dataset}/{cell}"
+    if is_e15(cell):
+        return f"geometry-e15/{dataset}/{cell}"
     return f"geometry-tune/{dataset}"
 
 

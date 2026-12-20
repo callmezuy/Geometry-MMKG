@@ -11,6 +11,8 @@ In-batch negatives on BOTH sides (the evaluation ranks heads and tails):
 Loss per query (self-adversarial weighted margin ranking, weights as in RotatE / NativE, detached):
   L = sum_j p_j * max(0, margin + d_pos - d_neg_j),   p = softmax(adv_temp * (-d_neg)) over the valid negatives
 with d = ||h + r - t||_1 (TransE L1). The final loss is the mean of the tail-side and head-side losses.
+With the E15 depth pair term (variant depth_stats_mlp, core/models/depth_pair.py) d = ||h + r - t||_1 - pair(h, r, t),
+the pair term masked with the same keep (image, depth dropout draw) as the depth-statistics term of each candidate.
 """
 import torch
 
@@ -102,16 +104,25 @@ def in_batch_loss(model, feats, h, r, t, index, margin, adv_temp):
         groups = [(r_dev == rr).nonzero(as_tuple=True)[0] for rr in torch.unique(r_dev)]
     else:
         groups = [None]
+    pair = getattr(model, "pair_scorer", None)
+    kw = {"geo": cand_geo} if pair is None else {"geo": cand_geo, "return_keep": True}
     parts = {"tail": [], "head": []}
     for rows in groups:
         if rows is None:
-            e = model.forward_fusion(*cand_feats, geo=cand_geo)     # [C, d]
+            e = model.forward_fusion(*cand_feats, **kw)             # [C, d]
             rows = torch.arange(len(h_col), device=device)
         else:
-            e = model.forward_fusion(*cand_feats, r_dev[rows[0]].expand(len(cand)), geo=cand_geo)
+            e = model.forward_fusion(*cand_feats, r_dev[rows[0]].expand(len(cand)), **kw)
         rr = rel[rows]
+        if pair is not None:
+            e, keep = e
+            P, Q = pair.entity_parts(cand_geo)                      # [C, hidden] head / tail parts
+            kf, w = keep.float(), pair.w(r_dev[rows])
         d_tail = l1_cdist(e[h_col[rows]] + rr, e)                   # ||h + r - c||_1
         d_head = l1_cdist(e[t_col[rows]] - rr, e)                   # ||c + r - t||_1 = ||(t - r) - c||_1
+        if pair is not None:                                        # distance = TransE distance - pair term
+            d_tail = d_tail - pair.block(P[h_col[rows]], Q, w, kf[h_col[rows]], kf)
+            d_head = d_head - pair.block(Q[t_col[rows]], P, w, kf[t_col[rows]], kf)
         parts["tail"].append(_side_loss(d_tail, t_col[rows], tail_ok[rows], margin, adv_temp))
         parts["head"].append(_side_loss(d_head, h_col[rows], head_ok[rows], margin, adv_temp))
 

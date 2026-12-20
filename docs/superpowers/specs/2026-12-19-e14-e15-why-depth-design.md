@@ -360,6 +360,21 @@ xem `git diff` ngay trước khi stage và chỉ stage phần của mình.
 - Nếu (a) và (b) cùng đúng (vector DINO(depth) trùng RGB, còn bảng không qua DINO thêm được) thì xếp ô (b), vì nó mở cổng
   KGC 8.2; (a) ghi kèm như một cờ. Khi chưa có bảng `dstat`, chỉ xếp được (a) hoặc (d); còn lại là "chờ H2".
 
+Đã chốt khi viết `depth_stats_mlp` (20/12/2026, trước khi có số; `core/models/depth_pair.py`):
+- φ có ReLU sau cả hai lớp (27 → 64 → ReLU → 64 → ReLU). Không có hệ số tự do theo quan hệ (b_r): nó cộng cùng một hằng
+  cho mọi ứng viên của một truy vấn nên không đổi xếp hạng thực thể, chỉ đổi đoán quan hệ.
+- Lớp đầu tuyến tính nên tách thành phần của đầu và phần của đuôi: W1 [z_h, z_t, z_h − z_t] + b1 = P(z_h) + Q(z_t), tính một
+  lần cho mỗi thực thể; khối (truy vấn × ứng viên) chỉ cần cộng P + Q rồi qua lớp hai. Bằng định nghĩa tới sai số float (test).
+- Mặt nạ `keep` dùng đúng mặt nạ của kênh `depth_stats` trong cùng lượt forward (có ảnh, depth không bị dropout), nên một
+  ứng viên bị dropout depth thì mất cả W_s z lẫn phần chấm cặp.
+- Lớp `pair_scorer` tạo sau mọi tham số khác, nên với cùng seed các tham số chung khởi tạo y như `depth_stats_only`.
+- Cỡ khối khi xếp hạng toàn bộ thực thể: `PAIR_BLOCK_BYTES` = 512 MB activation [truy vấn, ứng viên, 64] (512 truy vấn ×
+  4.096 ứng viên). Cỡ khối chỉ chia việc; test kiểm xếp hạng với khối 1 ứng viên bằng xếp hạng không chia.
+- Log valid thêm `|pair|`: trung bình |phần chấm cặp| trên 4.096 bộ ba train cố định (cho biết phần cộng thêm có được dùng).
+- Đo trên laptop RTX 3050 (Spatial-VRD, w_r ngẫu nhiên): một bước train batch 1.024 tốn 1,6 s, đỉnh bộ nhớ 3,9 GB (so với
+  0,57 s, 1,7 GB của `depth_stats_only`); đánh giá toàn bộ valid khoảng 80 s so với 50 s. Laptop 4 GB bị tràn bộ nhớ ở batch
+  1.024, nên chạy trên Molab.
+
 ## 13. Câu hỏi cần người dùng chốt
 
 1. **Đã chốt (19/12/2026): H4 dùng phần chấm điểm phi tuyến cộng thêm (mục 7.2); thay TransE bằng RotatE để vòng sau.**

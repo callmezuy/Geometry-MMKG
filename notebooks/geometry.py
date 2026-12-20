@@ -1388,6 +1388,46 @@ def _(
 
 
 @app.cell
+def _(DATASET, mo):
+    # E15 H4 (RESEARCH_PLAN P6.0, thiết kế 19/12/2026 mục 7): `depth_stats_mlp` = `depth_stats_only` cộng thêm phần chấm
+    # điểm depth phi tuyến theo quan hệ (core/models/depth_pair.py), bảng 9 số của bộ dữ liệu, tune như P2.10 rồi E3.
+    e15_btn = mo.ui.run_button(label="▶ Chạy tune E15")
+    _arms = {"Spatial-VRD": ["depth_stats_mlp"], "Spatial-VRD-Trans": ["depth_stats_mlp"]}.get(DATASET, [])
+    e15_arms_ui = mo.ui.multiselect(options=_arms, value=_arms, label="Ô")
+    mo.vstack([
+        mo.md(f"### E15 H4 `{DATASET}`: TransE có làm phí thông tin depth không\n\n"
+              "`depth_stats_mlp` = `depth_stats_only` + w_r · φ([z_h, z_t, z_h − z_t]): φ là MLP 27 → 64 → 64 dùng chung, "
+              "w_r riêng cho từng quan hệ và bằng 0 lúc khởi tạo. Bảng 9 số là bảng của bộ dữ liệu (như "
+              "`depth_stats_only`). Đánh giá chậm hơn vì phần chấm theo cặp (đầu, đuôi) phải tính cho mọi ứng viên. Tune "
+              "như P2.10: lưới gốc rồi luật biên / hội tụ, seed 42, **chỉ valid**. Kết quả: "
+              "`geometry-e15/<dataset>/depth_stats_mlp/depth_stats_mlp/<cấu hình>/`. Sau đó chạy ô `depth_stats_mlp` ở "
+              "phần E3. Chỉ có cho Spatial-VRD và Spatial-VRD-Trans."),
+        e15_arms_ui,
+        e15_btn,
+    ])
+    return e15_arms_ui, e15_btn
+
+
+@app.cell
+def _(DATASET, DATA_DIR, REPO_ROOT, e15_arms_ui, e15_btn, hf_token_ui, mo, os, sys, tune_depth_stats_arm):
+    mo.stop(not e15_btn.value, mo.md("⏸ Bấm **▶ Chạy tune E15** để bắt đầu."))
+    _token = hf_token_ui.value.strip()
+    mo.stop(not _token, mo.md("⚠ Chưa nhập HF token ở ô phía trên."))
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e3_cells as _e3c
+
+    e15_status = {}
+    for _arm in e15_arms_ui.value:
+        _variant = _e3c.cell_variant(_arm)
+        _args = ["--data", DATA_DIR, "--variant", _variant]
+        tune_depth_stats_arm("geometry-e15", _arm, None, _e3c.predicted_options_tag(_args), e15_status, _token,
+                             variant=_variant)
+    mo.md("### E15 tune\n\n" + ("\n".join(f"- `{_k}`: {_s}" for _k, _s in e15_status.items())
+                                 or "Không còn điểm nào cần chạy."))
+    return (e15_status,)
+
+
+@app.cell
 def _(DATASET, MODEL, REPO_ROOT, mo, os, sys):
     # E3 (RESEARCH_PLAN P6.0; docs/superpowers/specs/2026-11-27-e3-official-runs-design.md): chạy chính thức trên test.
     sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
@@ -1401,8 +1441,8 @@ def _(DATASET, MODEL, REPO_ROOT, mo, os, sys):
     mo.vstack([
         mo.md(f"### E3 `{DATASET}`, mô hình **{'Feature-TransE' if MODEL == 'feature_transe' else 'GeometryMMKG'}**: "
               "chạy chính thức trên test\n\n"
-              + ("Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `geometry-tune/`, `geometry-e2/` hoặc "
-                 "`geometry-e2b/`)" if MODEL == "geometry" else
+              + ("Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `geometry-tune/`, `geometry-e2/`, "
+                 "`geometry-e2b/` hoặc thư mục `geometry-e11/` … `geometry-e15/` của ô)" if MODEL == "geometry" else
                  "Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `feature-transe-tune/`)")
               + ", đúng ngân sách epoch của lần được chọn. Seed 42 chạy trước với `--expect-valid`: "
               "nếu epoch tốt nhất khác lần tune hoặc MRR valid lệch quá 0,0005 thì **không** đánh giá test, ô đó "
@@ -1458,7 +1498,7 @@ def _(
     if MODEL == "geometry":   # E2 / E2b folders only feed the GeometryMMKG box cells
         _patterns += [f"geometry-e2/{DATASET}/*/*/*/metrics_*.json", f"geometry-e2b/{DATASET}/*/*/*/metrics_*.json",
                       f"geometry-e11/{DATASET}/*/*/*/metrics_*.json", f"geometry-e13/{DATASET}/*/*/*/metrics_*.json",
-                      f"geometry-e14/{DATASET}/*/*/*/metrics_*.json"]
+                      f"geometry-e14/{DATASET}/*/*/*/metrics_*.json", f"geometry-e15/{DATASET}/*/*/*/metrics_*.json"]
     _patterns += [f"{_e3_dir}/{DATASET}/*/{e3c.RECORD}", f"{_e3_dir}/{DATASET}/*/metrics_*.json"]
     snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf, allow_patterns=_patterns)
     e3_status = {}

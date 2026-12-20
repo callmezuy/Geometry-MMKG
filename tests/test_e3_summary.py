@@ -93,6 +93,15 @@ def test_e11_readers():
         assert es.read_e14_scene(other)[0] == "inconsistent", other
     assert es.read_e14_scene({vrd[0]: {A: "equal", B: "yes"}})[0] == "incomplete"
     assert es.read_e14_scene({vrd[0]: {A: "equal"}, vrd[1]: {A: "equal", B: "yes"}})[0] == "incomplete"
+    # E15 H4 (spec 2026-12-19 8.4): depth_stats_mlp - depth_stats_only, "yes" on both VRD sets -> the linear TransE
+    # depth term wastes information; "equal" on both -> it is not the bottleneck; anything else -> inconsistent
+    assert es.E15_PAIR in [q[:2] for q in es.PAIRS["vrd"]] and es.E15_PAIR == ("depth_stats_mlp", "depth_stats_only")
+    assert es.read_e15_linear({d: "yes" for d in vrd})[0] == "linear form wastes depth"
+    assert es.read_e15_linear({d: "equal" for d in vrd})[0] == "linear form not the bottleneck"
+    for other in ({vrd[0]: "yes", vrd[1]: "equal"}, {d: "unclear" for d in vrd}, {d: "yes (negative)" for d in vrd},
+                  {vrd[0]: "equal", vrd[1]: "unclear"}):
+        assert es.read_e15_linear(other)[0] == "inconsistent", other
+    assert es.read_e15_linear({vrd[0]: "yes"})[0] == "incomplete"
     assert es.read_e11_c2("equal")[0] == "holds"
     assert es.read_e11_c2("yes")[0] == "rewrite" and es.read_e11_c2("yes (negative)")[0] == "rewrite"
     assert es.read_e11_c2("unclear")[0] == "report as is"

@@ -17,6 +17,12 @@ Scoring is TransE with L1 distance on fused entity representations:
   tail query: distance from (f(h) + r) to every f(e)
   head query: distance from (f(t) - r) to every f(e)   (same norm, rearranged)
 
+With the E15 depth pair term (variant depth_stats_mlp, core/models/depth_pair.py) every score of the three rankings
+(all entities, in-image, relation) adds pair(h, r, t) = w_r . phi(P(z_h) + Q(z_t)) * keep_h * keep_t. P and Q are
+computed once per entity; the candidates of the all-entity ranking are scored in blocks of at most PAIR_BLOCK_BYTES
+of [queries, candidates, hidden] activations. With w_r = 0 the pair term is exactly 0 and every rank equals that of
+depth_stats_only with the same weights.
+
 Auxiliary metrics on the scene graphs (E1, docs/superpowers/specs/2026-11-25-e1-mmsg-aux-metrics-design.md),
 computed when `entity_image` (image id of every entity) is given; reported only, never used to select a checkpoint:
   * in-image ranking: the candidates of a query are the entities of the image of the known entity (every true
@@ -68,11 +74,12 @@ def _pick_store_device(num_entities, embed_dim, device, keep_on_gpu):
 
 @torch.no_grad()
 def fused_entity_table(model, all_text, all_rgb, all_depth, device, store_device, batch_size=2048, all_mask=None,
-                       rel=None, all_geo=None):
+                       rel=None, all_geo=None, return_keep=False):
     """all_mask: optional bool [N] image mask, passed to forward_fusion when given (P2.6).
     rel: relation id (int) for a relation-conditioned model: every entity is fused under that relation.
-    all_geo: optional [N, k] depth statistics, passed as geo= when given (P2.9)."""
-    out = []
+    all_geo: optional [N, k] depth statistics, passed as geo= when given (P2.9).
+    return_keep: also return the bool [N] keep mask of forward_fusion (E15 depth pair term)."""
+    out, keeps = [], []
     n = len(all_text)
     for i in range(0, n, batch_size):
         j = min(i + batch_size, n)
@@ -82,12 +89,35 @@ def fused_entity_table(model, all_text, all_rgb, all_depth, device, store_device
         if rel is not None:
             args.append(torch.full((j - i,), int(rel), dtype=torch.long, device=device))
         kw = {} if all_geo is None else {"geo": all_geo[i:j].to(device)}
+        if return_keep:
+            kw["return_keep"] = True
         fused = model.forward_fusion(*args, **kw)
+        if return_keep:
+            fused, keep = fused
+            keeps.append(keep.to(store_device))
         out.append(fused.to(store_device))
-    return torch.cat(out, dim=0)
+    return (torch.cat(out, dim=0), torch.cat(keeps)) if return_keep else torch.cat(out, dim=0)
 
 
 _HASH_CHUNK = 65536
+# E15: bytes of one [queries, candidates, hidden] float32 block of the depth pair term in the all-entity ranking
+# (512 MB: 512 queries x 4096 candidates x 64; the block size only splits the work, the ranks do not depend on it)
+PAIR_BLOCK_BYTES = 512 * 2 ** 20
+
+
+@torch.no_grad()
+def pair_context(model, all_geo, keep, device, store_device, batch_size=65536):
+    """Per-entity parts of the E15 depth pair term: {"scorer", "P", "Q", "keep"} (P, Q [N, hidden] and keep float [N]
+    on store_device), or None for a model without the term."""
+    scorer = getattr(model, "pair_scorer", None)
+    if scorer is None:
+        return None
+    P, Q = [], []
+    for i in range(0, len(all_geo), batch_size):
+        p, q = scorer.entity_parts(all_geo[i:i + batch_size].to(device).float())
+        P.append(p.to(store_device))
+        Q.append(q.to(store_device))
+    return {"scorer": scorer, "P": torch.cat(P), "Q": torch.cat(Q), "keep": keep.float().to(store_device)}
 
 
 def identical_groups(table):
@@ -152,14 +182,20 @@ def _excluded_pairs(true_ids, filters, device):
 
 
 def _count_better(queries, true_scores, table, excl_rows, excl_ents, device, entity_chunk_size, groups=None,
-                  true_groups=None):
+                  true_groups=None, pair=None):
     """(better, tied) per query: #{candidates e not excluded, not identical to the answer : -||q - f(e)||_1 > true
     score} and #{candidates e not excluded with a row identical to the answer's} (groups: identical_groups of the
     table; true_groups: the answer's group). Excluded pairs are removed from the comparison itself (not subtracted
     afterwards with a separately computed score), so float differences between cdist and an explicit sum cannot make
-    the true answer or a filtered answer count as better than the true answer."""
+    the true answer or a filtered answer count as better than the true answer.
+    pair (E15): (scorer, q_part [B, hidden], c_table [N, hidden], w [B, hidden], q_keep [B], c_keep [N]) adds the
+    depth pair term to every candidate score; the chunk is then capped to PAIR_BLOCK_BYTES of activations."""
     better = torch.zeros(len(queries), dtype=torch.long, device=device)
     tied = torch.zeros(len(queries), dtype=torch.long, device=device)
+    if pair is not None:
+        scorer, q_part, c_table, w, q_keep, c_keep = pair
+        entity_chunk_size = max(1, min(entity_chunk_size,
+                                       PAIR_BLOCK_BYTES // max(1, len(queries) * scorer.hidden * 4)))
     for c in range(0, len(table), entity_chunk_size):
         ent = table[c:c + entity_chunk_size].to(device, non_blocking=True)
         keep = torch.ones(len(queries), len(ent), dtype=torch.bool, device=device)
@@ -167,7 +203,11 @@ def _count_better(queries, true_scores, table, excl_rows, excl_ents, device, ent
         hi = torch.searchsorted(excl_ents, c + len(ent))
         if hi > lo:
             keep[excl_rows[lo:hi], excl_ents[lo:hi] - c] = False
-        cmp = (-torch.cdist(queries, ent, p=1) > true_scores[:, None]) & keep
+        scores = -torch.cdist(queries, ent, p=1)
+        if pair is not None:
+            scores = scores + scorer.block(q_part, c_table[c:c + len(ent)].to(device), w, q_keep,
+                                           c_keep[c:c + len(ent)].to(device))
+        cmp = (scores > true_scores[:, None]) & keep
         if groups is not None:
             same = (groups[c:c + len(ent)].to(device)[None, :] == true_groups[:, None]) & keep
             cmp &= ~same
@@ -197,16 +237,22 @@ def _image_members(entity_image):
     return members
 
 
-def _rank_in_image(queries, true_scores, true_ids, filters, cand, table, device, known_ids, groups=None):
+def _rank_in_image(queries, true_scores, true_ids, filters, cand, table, device, known_ids, groups=None, pair=None):
     """In-image filtered rank of each query against its own candidates cand [B, M] (entity ids, -1 = padding).
     known_ids: the known entity of each query (h for a tail query, t for a head query); it is a candidate but never
     a true answer (no self-loops), so whether it beats the truth is also returned, to report the ranking without it.
     Returns (rank, n_cand, n_cand_filtered, known_better) tensors [B] (rank float, half tie rule with groups); the
-    counts include the true answer."""
+    counts include the true answer. pair: as in _count_better (E15 depth pair term)."""
     cand = cand.to(device)
     valid = cand >= 0
     emb = table[cand.clamp(min=0).to(table.device)].to(device)               # [B, M, d]
     scores = -torch.cdist(queries[:, None, :], emb, p=1)[:, 0, :]             # [B, M]
+    if pair is not None:
+        scorer, q_part, c_table, w, q_keep, c_keep = pair
+        ci = cand.clamp(min=0).to(c_table.device)
+        c_part, ck = c_table[ci].to(device), c_keep[ci].to(device)                # [B, M, hidden], [B, M]
+        s = (scorer.phi(q_part[:, None, :] + c_part) * w[:, None, :]).sum(-1)
+        scores = scores + s * q_keep[:, None] * ck
     rows, ents = _excluded_pairs(true_ids, filters, device)
     excluded = torch.zeros(cand.shape, dtype=torch.long, device=device)
     excluded.index_add_(0, rows, (cand[rows] == ents[:, None]).long())
@@ -224,9 +270,13 @@ def _rank_in_image(queries, true_scores, true_ids, filters, cand, table, device,
     return better.sum(dim=1) + 1 + tied / 2, valid.sum(dim=1), keep.sum(dim=1) + 1, known_better
 
 
-def _rank_relation(diff, true_scores, r_l, filters, rel_weight, device):
-    """Filtered rank of the true relation among all R: score(r') = -||diff + r'||_1 with diff = f(h) - f(t)."""
+def _rank_relation(diff, true_scores, r_l, filters, rel_weight, device, pair_feat=None):
+    """Filtered rank of the true relation among all R: score(r') = -||diff + r'||_1 with diff = f(h) - f(t).
+    pair_feat (E15): (phi [B, hidden] of the pair, w [R, hidden], keep [B]) adds w_r' . phi * keep."""
     scores = -torch.cdist(diff, -rel_weight, p=1)                             # [B, R]
+    if pair_feat is not None:
+        phi, w_all, keep = pair_feat
+        scores = scores + (phi @ w_all.T) * keep[:, None]
     rows, rels = _excluded_pairs(r_l, filters, device)
     keep = torch.ones(scores.shape, dtype=torch.bool, device=device)
     keep[rows, rels] = False
@@ -234,9 +284,10 @@ def _rank_relation(diff, true_scores, r_l, filters, rel_weight, device):
 
 
 def _rank_batch(model, table, h_ids, r_ids, t_ids, all_true_triplets, head_filter, device, entity_chunk_size,
-                aux=None, groups=None):
+                aux=None, groups=None, pair_ctx=None):
     """Filtered (head rank, tail rank) numpy arrays of one batch of triples against the fused table.
-    aux: {"members", "entity_image", "rel_filter"} to also return a dict of the E1 auxiliary ranks and counts."""
+    aux: {"members", "entity_image", "rel_filter"} to also return a dict of the E1 auxiliary ranks and counts.
+    pair_ctx: pair_context() of a model with the E15 depth pair term."""
     h_emb = table[h_ids.to(table.device)].to(device)
     t_emb = table[t_ids.to(table.device)].to(device)
     r_emb = model.relation_embeddings(r_ids.to(device))
@@ -245,6 +296,19 @@ def _rank_batch(model, table, h_ids, r_ids, t_ids, all_true_triplets, head_filte
     q_head = t_emb - r_emb            # compare with every f(e) as head
     true_t = -(q_tail - t_emb).abs().sum(dim=1)
     true_h = -(q_head - h_emb).abs().sum(dim=1)
+    pair_t = pair_h = pair_feat = None
+    if pair_ctx is not None:
+        sc, P, Q, kp = pair_ctx["scorer"], pair_ctx["P"], pair_ctx["Q"], pair_ctx["keep"]
+        hs, ts = h_ids.to(P.device), t_ids.to(P.device)
+        p_h, q_t = P[hs].to(device), Q[ts].to(device)
+        k_h, k_t = kp[hs].to(device), kp[ts].to(device)
+        w = sc.w(r_ids.to(device))
+        phi = sc.phi(p_h + q_t)                                               # [B, hidden]
+        true_pair = (phi * w).sum(-1) * k_h * k_t
+        true_t, true_h = true_t + true_pair, true_h + true_pair
+        pair_t = (sc, p_h, Q, w, k_h, kp)          # tail query: the head is known, candidates are tails
+        pair_h = (sc, q_t, P, w, k_t, kp)          # head query: the tail is known, candidates are heads
+        pair_feat = (phi, sc.w.weight, k_h * k_t)
 
     h_l, r_l, t_l = h_ids.tolist(), r_ids.tolist(), t_ids.tolist()
     f_tail = [list(all_true_triplets.get((h, r), set()) - {t}) for h, r, t in zip(h_l, r_l, t_l)]
@@ -253,9 +317,9 @@ def _rank_batch(model, table, h_ids, r_ids, t_ids, all_true_triplets, head_filte
     if groups is not None:
         gt, gh = groups[t_ids.to(groups.device)].to(device), groups[h_ids.to(groups.device)].to(device)
     better_t, tied_t = _count_better(q_tail, true_t, table, *_excluded_pairs(t_l, f_tail, device), device,
-                                     entity_chunk_size, groups, gt)
+                                     entity_chunk_size, groups, gt, pair_t)
     better_h, tied_h = _count_better(q_head, true_h, table, *_excluded_pairs(h_l, f_head, device), device,
-                                     entity_chunk_size, groups, gh)
+                                     entity_chunk_size, groups, gh, pair_h)
     ranks = ((better_h + 1).double() + tied_h.double() / 2).cpu().numpy(), \
         ((better_t + 1).double() + tied_t.double() / 2).cpu().numpy(), \
         tied_h.cpu().numpy(), tied_t.cpu().numpy()
@@ -265,10 +329,13 @@ def _rank_batch(model, table, h_ids, r_ids, t_ids, all_true_triplets, head_filte
     members, img = aux["members"], aux["entity_image"]
     # h and t share their image (checked by the caller), so the candidates of both directions are that image
     cand = members[img[h_ids.cpu()]]
-    rt, nt, ft, kt = _rank_in_image(q_tail, true_t, t_l, f_tail, cand, table, device, known_ids=h_l, groups=groups)
-    rh, nh, fh, kh = _rank_in_image(q_head, true_h, h_l, f_head, cand, table, device, known_ids=t_l, groups=groups)
+    rt, nt, ft, kt = _rank_in_image(q_tail, true_t, t_l, f_tail, cand, table, device, known_ids=h_l, groups=groups,
+                                    pair=pair_t)
+    rh, nh, fh, kh = _rank_in_image(q_head, true_h, h_l, f_head, cand, table, device, known_ids=t_l, groups=groups,
+                                    pair=pair_h)
     f_rel = [list(aux["rel_filter"].get((h, t), set()) - {r}) for h, r, t in zip(h_l, r_l, t_l)]
-    rr = _rank_relation(h_emb - t_emb, true_t, r_l, f_rel, model.relation_embeddings.weight.to(device), device)
+    rr = _rank_relation(h_emb - t_emb, true_t, r_l, f_rel, model.relation_embeddings.weight.to(device), device,
+                        pair_feat)
     out = {"rank_head_img": rh, "rank_tail_img": rt, "n_cand_head": nh, "n_cand_tail": nt,
            "n_filt_head": fh, "n_filt_tail": ft, "known_head": kh, "known_tail": kt, "rank_rel": rr}
     return ranks + ({k: v.cpu().numpy() for k, v in out.items()},)
@@ -313,7 +380,8 @@ def evaluate_link_prediction(model, all_text, all_rgb, all_depth, dataloader, al
     """
     Args:
         all_mask: optional bool [N] image mask (ent_img_mask.pt) for models that take it (P2.6).
-        all_geo: optional [N, k] depth statistics for models with depth_stats (P2.9).
+        all_geo: optional [N, k] depth statistics for models with depth_stats (P2.9); required by the E15 depth pair
+            term (depth_stats_mlp).
         entity_image: optional LongTensor [N] image id of every entity (scene graphs, entity_image_ids). When given,
             also compute the E1 auxiliary metrics (module docstring). Every evaluated triple must have h and t in
             the same image, and the model must not be relation-conditioned (ValueError otherwise).
@@ -347,6 +415,9 @@ def evaluate_link_prediction(model, all_text, all_rgb, all_depth, dataloader, al
             raise ValueError(f"{cross} evaluated triples join two images; in-image ranking assumes none does")
         aux = {"members": _image_members(entity_image), "entity_image": entity_image,
                "rel_filter": _relation_filter(all_true_triplets)}
+    has_pair = getattr(model, "pair_scorer", None) is not None
+    if has_pair and (all_geo is None or getattr(model, "relation_conditioned", False)):
+        raise ValueError("the E15 depth pair term needs all_geo and a model that is not relation-conditioned")
     store_device = _pick_store_device(num_entities, model.embed_dim, device, keep_on_gpu)
     head_filter = _head_filter(all_true_triplets)
     rank_h = np.zeros(len(h_all), dtype=np.float64)
@@ -381,19 +452,24 @@ def evaluate_link_prediction(model, all_text, all_rgb, all_depth, dataloader, al
     else:
         print(f"Pre-computing fused representations for all {num_entities:,} entities (stored on {store_device})...")
         table = fused_entity_table(model, all_text, all_rgb, all_depth, device, store_device, all_mask=all_mask,
-                                   all_geo=all_geo)
+                                   all_geo=all_geo, return_keep=has_pair)
+        pair_ctx = None
+        if has_pair:
+            table, keep = table
+            pair_ctx = pair_context(model, all_geo, keep, device, store_device)
         groups = tie_groups(model, table, all_text, all_rgb, all_depth, all_mask, all_geo)
         pos = 0
         for batch in tqdm(batches, desc=desc):
             n = len(batch["h_id"])
             out = _rank_batch(model, table, batch["h_id"], batch["r_id"], batch["t_id"], all_true_triplets,
-                              head_filter, device, entity_chunk_size, aux=aux, groups=groups)
+                              head_filter, device, entity_chunk_size, aux=aux, groups=groups, pair_ctx=pair_ctx)
             rank_h[pos:pos + n], rank_t[pos:pos + n] = out[0], out[1]
             tie_h[pos:pos + n], tie_t[pos:pos + n] = out[2], out[3]
             if aux is not None:
                 for k, v in out[4].items():
                     aux_ranks[k][pos:pos + n] = v
             pos += n
+        del pair_ctx
     del table
 
     result = _metrics(np.concatenate([rank_h, rank_t]))

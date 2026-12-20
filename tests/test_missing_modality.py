@@ -90,28 +90,36 @@ def test_learned_mask_requires_mask():
     raise AssertionError("learned_mask without a mask must raise")
 
 
+def _variant(kw):
+    """(model, geo) of a variant; the E15 depth pair term (depth_pair_dim) needs the depth statistics."""
+    if not kw.get("depth_pair_dim"):
+        return _model(**kw), None
+    return _model(**kw, depth_stats_dim=4), torch.randn(N, 4)
+
+
 def test_entity_norm_is_fixed():
     # fixed scale as in TransE: every entity has L2 norm 1, whatever the parameters (no learnable LN gain)
     text, rgb, depth, mask = _inputs()
     for kw in VARIANTS.values():
-        m = _model(**kw)
+        m, geo = _variant(kw)
         with torch.no_grad():
             for p in m.parameters():
                 p.mul_(3.0)
-            out = m.forward_fusion(text, rgb, depth, mask)
+            out = m.forward_fusion(text, rgb, depth, mask, geo=geo)
         assert torch.allclose(out.norm(dim=1), torch.ones(N), atol=1e-3), kw
 
 
 def test_variants_build():
     for name, kw in VARIANTS.items():
-        m = _model(**kw)
+        m, geo = _variant(kw)
         text, rgb, depth, mask = _inputs()
         with torch.no_grad():
-            out = m.forward_fusion(text, rgb, depth, mask)
+            out = m.forward_fusion(text, rgb, depth, mask, geo=geo)
         assert out.shape == (N, D) and torch.isfinite(out).all(), name
     assert set(VARIANTS) == {"full", "no_depth", "concat", "mean", "fixed", "constant", "constant_fixed",
                              "depth_map_only", "depth_stats_only", "text_only", "depth_stats_no_rgb",
-                             "depth_stats_no_text", "fixed_no_rgb", "fixed_no_text", "rgb_only", "depth_alone_stats"}
+                             "depth_stats_no_text", "fixed_no_rgb", "fixed_no_text", "rgb_only", "depth_alone_stats",
+                             "depth_stats_mlp"}
     # each constant-fill variant differs from a learned-mask variant only in the missing-image handling
     for const, masked in (("constant", "full"), ("constant_fixed", "fixed")):
         assert {**VARIANTS[const], "missing_mode": "learned_mask"} == VARIANTS[masked], const

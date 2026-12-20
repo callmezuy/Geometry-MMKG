@@ -59,7 +59,8 @@ PAIRS = {
             ("grid25_stats", "depth_stats_only", "E13 7.4: 25 vs 9 depth numbers (sensitivity only)"),
             ("crop_stats", "no_depth", "E14 H3: depth of the box crop alone vs nothing"),
             ("depth_stats_only", "crop_stats", "E14 H3: depth in the shared scene vs the box crop alone"),
-            ("boxnorm", "crop_stats", "E14 H3: per-box scale in the scene vs the box crop alone (reported only)")],
+            ("boxnorm", "crop_stats", "E14 H3: per-box scale in the scene vs the box crop alone (reported only)"),
+            ("depth_stats_mlp", "depth_stats_only", "E15 H4: non-linear relation-specific depth term vs linear")],
     "vg": [("depth_stats_only", "no_depth", "depth (main model)"),
            ("fixed", "no_depth", "depth (with the depth vector)"),
            ("fixed", "depth_stats_only", "depth vector, with depth statistics")],
@@ -272,6 +273,26 @@ def read_e14_scene(v):
     if all(v[d][E14_CROP] == "yes" for d in VRD_SETS):
         return "shared scene not needed", ("the depth of an object on its own still helps; the MMKG result must be "
                                            f"explained by H1 / H2 / the relation types, not by H3 ({detail})")
+    return "inconsistent", f"not consistent, per set: {detail}"
+
+
+E15_PAIR = ("depth_stats_mlp", "depth_stats_only")
+
+
+def read_e15_linear(v):
+    """{VRD dataset: verdict of depth_stats_mlp - depth_stats_only} -> (status, text), E15 spec 8.4 (H4: does the linear
+    TransE depth term waste depth information?). The main model does not change whatever the result."""
+    miss = _missing(v, VRD_SETS)
+    if miss:
+        return "incomplete", f"E15 H4 needs depth_stats_mlp - depth_stats_only on {', '.join(miss)}"
+    detail = ", ".join(f"{d} {v[d]}" for d in VRD_SETS)
+    if all(v[d] == "yes" for d in VRD_SETS):
+        return "linear form wastes depth", ("the way TransE uses depth (linear, shared by every relation) wastes part "
+                                            f"of the depth information ({detail}); re-read E6 T3 and E9 on the new "
+                                            "cell; the main model does not change")
+    if all(v[d] == "equal" for d in VRD_SETS):
+        return "linear form not the bottleneck", ("the linear form is not the bottleneck; the 9 numbers carry little "
+                                                  f"relation information (as the MLP probe) ({detail})")
     return "inconsistent", f"not consistent, per set: {detail}"
 
 
@@ -531,6 +552,8 @@ def _claims(data, datasets, kinds, model="geometry"):
         if any(have(d, *E14_CROP) for d in VRD_SETS):
             lines.append(read_e14_scene({d: {p: verdict_of(d, *p) for p in (E14_CROP, E14_SCENE) if have(d, *p)}
                                          for d in VRD_SETS}))
+        if any(have(d, *E15_PAIR) for d in VRD_SETS):
+            lines.append(read_e15_linear({d: verdict_of(d, *E15_PAIR) for d in VRD_SETS if have(d, *E15_PAIR)}))
     if have("FB15k-237-IMG", "fixed_dav2", "no_depth"):
         lines.append(read_e11_c2(verdict_of("FB15k-237-IMG", "fixed_dav2", "no_depth")))
     if not lines:
