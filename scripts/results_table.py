@@ -5,6 +5,7 @@ seeds whose test rank files are on HF (callmezuy/geometry-mmkg-results). Reads o
   feature-transe-e3/<dataset>/<cell>/ranks_*_test.csv        Feature-TransE
   geometry-e3/<dataset>/<cell>/ranks_*_test[_tiehalf].csv    GeometryMMKG (the half tie rule file when there is one)
   cmr/<dataset>/<run>/eval/ranks_cmr_<dataset>_<knn|noknn>_test.csv
+  mkgformer/<dataset>/ranks_mkgformer_<dataset>_seed<k>_test.csv     MKGformer (authors' config, one seed)
 Ranks are filtered, head and tail pooled (scripts/compute_metrics.py convention). Cells with no rank file are listed
 with the reason (NOTES) instead of a number.
   python scripts/results_table.py --out docs/results-table.md [--cache <dir>]
@@ -31,7 +32,7 @@ ROWS_TRANS = [
     ("SNAG+D(mean)", "snag-e3/{d}/dmean", TRANS),
     ("MoMoK", "momok-e3/{d}/control", TRANS),
     ("MoMoK+D(mean)", "momok-e3/{d}/dmean", TRANS),
-    ("MKGformer", None, ("FB15k-237-IMG", "MKG-Y", "Spatial-VRD-Trans")),
+    ("MKGformer", "mkgformer/{d}", ("FB15k-237-IMG", "MKG-Y", "Spatial-VRD-Trans")),
     ("Feature-TransE", "feature-transe-e3/{d}/no_depth", TRANS),
     ("Feature-TransE+D", "feature-transe-e3/{d}/depth", TRANS),
     ("Feature-TransE+Dstat", "feature-transe-e3/{d}/depth_stats_only", ("Spatial-VRD-Trans",)),
@@ -59,7 +60,7 @@ ROWS_IND = [
 _FT = "chưa chạy (bể chung, ô 9: Feature-TransE MMKG)"
 NOTES = {
     ("MKGformer", "*"): "không chạy: bản giới hạn (19/12/2026) chỉ chạy FB15k-237-IMG, seed 42",
-    ("MKGformer", "FB15k-237-IMG"): "chưa chạy: chưa có notebook (cần transformers 4.x + Lightning 1.x); bản giới hạn, seed 42, config gốc",
+    ("MKGformer", "FB15k-237-IMG"): "chưa chạy: notebook `notebooks/mkgformer.py` (21/12/2026) chờ chạy trên Molab; bản giới hạn, seed 42, config gốc",
     ("Feature-TransE", "FB15k-237-IMG"): _FT, ("Feature-TransE", "MKG-Y"): _FT, ("Feature-TransE", "FB15K-237-ind"): _FT,
     ("Feature-TransE+D", "FB15k-237-IMG"): _FT, ("Feature-TransE+D", "MKG-Y"): _FT,
     ("NativE / SNAG / MoMoK (nguyên bản, 1 seed)", "*"): "chưa chạy (P4.1b / P4.3: mô hình embedding ID trên thực thể chưa thấy)",
@@ -73,6 +74,7 @@ REMARKS = {
     ("GeometryMMKG+Dstat", "Spatial-VRD-Trans"): "cận dưới: epoch tốt nhất 200 / 200",
     ("CMR + kNN (bản của bài báo)", "*"): "bộ nhớ kNN chứa cả bộ ba test (như code gốc); 1 lần chạy, config gốc",
     ("CMR không kNN", "*"): "1 lần chạy, config gốc",
+    ("MKGformer", "FB15k-237-IMG"): "config gốc, 1 seed (bản giới hạn 19/12/2026), không tune",
 }
 
 

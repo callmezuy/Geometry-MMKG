@@ -135,3 +135,30 @@ Every change below is outside the architecture (P3 rule) and carries a `[Geometr
 - Not changed, reported as is: at test time on a `*_ind` task `knowledge_store.py` also puts the test triples into the
   kNN memory (only neighbours with the query's head and relation are skipped). We report CMR without kNN
   (`--knn_topk 0`) and with kNN as released.
+
+## MKGformer (git submodule `baselines/MKGformer`, upstream `zjunlp/MKGformer`)
+
+- Source: commit `6dc924d1ee9b3ce47d072f6263b8f062d6c108f1` (the submodule pin). The submodule stays the upstream
+  code; nothing inside it is committed. Changes are applied at run time (RESEARCH_PLAN.md P3.4, limited version of
+  19/12/2026: FB15k-237-IMG only, the authors' config, seed 42).
+
+| Where | Change | Category |
+|---|---|---|
+| `scripts/patch_mkgformer.py` → `MKG/lit_models/transformer.py` | `_eval` also computes a strict filtered rank (1 + #entities scoring strictly higher, other true answers excluded); with `MKG_RANK_FILE` set, `test_epoch_end` writes the per-triple CSV, after checking every (head, tail) example pair against `test.tsv`. MKGformer's own metrics (argsort rank) are logged unchanged | evaluation |
+| `scripts/patch_mkgformer.py` → `MKG/main.py` | `torch.load(..., weights_only=False)` | library compatibility (PyTorch >= 2.6) |
+| `scripts/mkgformer_main.py` (launcher; `main.py` runs unchanged) | Lightning 1.9.5 instead of the pinned 1.3.1 (1.3 / 1.7 reject torch 2's LR scheduler classes; torch 1.7 cannot run on the Blackwell GPU). Puts back `Trainer.num_gpus`, `num_processes`, `tpu_cores`, removed after 1.7 and read only by `num_training_steps` (warm-up / linear decay), with the values 1.3.1 gives on one GPU (1, 1, None) | library compatibility |
+| `scripts/mkgformer_molab_run.sh` | `--seed 42` (default 7); `--num_workers 16` (the authors' scripts: 4; image decoding only) | seed / data loading |
+
+- Environment (`scripts/mkgformer_molab_run.sh`): Python 3.10 venv, torch 2.7.1+cu128, transformers 4.19.0 and
+  tokenizers 0.12.1 (the authors' versions), pytorch_lightning 1.9.5, torchmetrics 0.11.4, numpy 1.26.4,
+  setuptools 69.5.1 (Lightning 1.9 imports `pkg_resources`). `bert-base-uncased` and `openai/clip-vit-base-patch32`
+  are read from folders of those names in `MKG/` (transformers 4.19 cannot read the current Hub cache).
+- Data at the data level only (`scripts/prepare_mkgformer_data.py`): our v0 split (checked line for line against the
+  authors' `dataset/FB15k-237`), candidate set = our 14,541 entities in `entity2id` order (the authors'
+  `entity2textlong.txt` lists 14,951, so the released files rank against 410 extra entities that occur in no triple),
+  our entity text (equal to the authors' for every entity), the authors' relation text (part of the model input), and
+  the status-ok images of `image_index.tsv` (placeholders out; 249 entities without an image get MKGformer's zero
+  tensors). Image store sha256 `a778238c…` (Google Drive `197c4fCLVC6F7sCBqZIDwm5tjWeGJnZ5-`).
+- Not changed, reported as is: checkpoint selection on valid `Eval/hits10`, early stopping on `Eval/mrr`
+  (patience 5); up to 7 images drawn at random per example (1 full / 3 aux / 3 rcnn); the collate function pops
+  `label` from the dataset items in place, which is only safe with `num_workers > 0` (each worker gets a copy).
