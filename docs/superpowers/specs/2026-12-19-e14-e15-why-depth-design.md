@@ -387,3 +387,126 @@ xem `git diff` ngay trước khi stage và chỉ stage phần của mình.
    mạng nào đã tách được câu hỏi "lỗi do DINO hay do depth". Chỉ cân nhắc nếu ô (b) xảy ra.
 3. **Đã chốt (19/12/2026): giữ ngưỡng** R² ≥ 0,5 cho H1 và ±0,005 cho probe (theo rel52 của E13).
 4. **Đã chốt (19/12/2026): H3 không có cổng probe, chạy thẳng KGC.**
+
+## 14. Kết quả E14 H3, E15 H4, phép kiểm và đối chứng `box_mlp` (22/12/2026)
+
+### 14.1 Kết quả theo luật đặt trước
+
+Tune và E3 3 seed của `crop_stats` và `depth_stats_mlp` xong trên Molab (code `bf1ddc7`); seed 42 lặp lại đúng MRR valid và
+epoch tốt nhất của lần tune ở cả bốn ô. `e3_summary` và `e6_summary` chạy trên máy.
+
+| Δ MRR test (3 seed) | Spatial-VRD | Spatial-VRD-Trans |
+|---|---|---|
+| `crop_stats` − `no_depth` | −0,0011, bằng | +0,0025, bằng |
+| `depth_stats_only` − `crop_stats` | +0,0093, có | +0,0099, có |
+| `depth_stats_mlp` − `depth_stats_only` | +0,0653, có | +0,0843, có |
+
+- Luật 8.3: **H3 đúng** trên cả hai bộ ("khung cảnh chung là điều kiện cần"); thứ tự grid9 ≥ boxnorm ≥ ảnh cắt cũng đúng.
+- Luật 8.4: nhánh "có" trên cả hai bộ. MRR toàn bộ: 0,3381 (Spatial-VRD), 0,4471 (VRD-Trans), cao hơn mọi ô và mọi baseline
+  trên hai bộ này. E6: mức tăng đều ở mọi nhóm quan hệ (khoảng +0,06 đến +0,09, kể cả SEMANTIC, POSSESSIVE), không tập trung
+  ở DEPTH-ORDER. Vì mức tăng lớn bất thường và không theo nhóm quan hệ, kết quả được kiểm thêm (14.2) trước khi đọc.
+
+### 14.2 Phép kiểm trên checkpoint (seed 42, chỉ đánh giá, không train)
+
+Script tạm (scratchpad), đánh giá test của checkpoint E3 seed 42:
+- Chạy lại với depth thật cho đúng MRR test đã báo (0,3380; 0,4476).
+- Thay depth **chỉ ở phần chấm cặp** (kênh tuyến tính W_s z giữ số thật): xáo giữa các vật cùng ảnh, xáo giữa các ảnh, thay
+  bằng trung bình của ảnh, tắt phần chấm cặp. Xáo giữa các ảnh làm tụt mạnh nhất (MRR 0,242 và 0,348, thấp hơn cả khi tắt
+  phần chấm cặp); thay bằng trung bình của ảnh làm MRR sụp về khoảng 0,01 (mọi vật cùng ảnh có depth trùng với vật đang hỏi).
+- **Chính vật đang hỏi.** Danh sách ứng viên có cả vật đã biết của truy vấn (đầu khi hỏi đuôi, đuôi khi hỏi đầu); dữ liệu
+  không có bộ ba nào nối một vật với chính nó. Ở các ô tuyến tính, vật đó đứng trên đáp án đúng trong ảnh ở 57–64% truy vấn
+  (`known_beats_truth` của E1: `no_depth` 0,625 / 0,576, `depth_stats_only` 0,623 / 0,567, `box_grid9` 0,586 / 0,527);
+  ở `depth_stats_mlp` chỉ 0,094 / 0,016. Phần chấm cặp học được "depth trùng hệt nhau thì không phải một cặp"; mọi bộ số riêng
+  cho từng vật đều học được quy tắc này, nên nó không phải thông tin depth.
+- Bỏ vật đó khỏi ứng viên (thêm (e, r, e) vào tập lọc cho mọi vật của bộ ba test):
+
+| Seed 42 | Spatial-VRD: có / không chính vật | VRD-Trans: có / không chính vật |
+|---|---|---|
+| `no_depth` | 0,2651 / 0,2862 | 0,3498 / 0,3869 |
+| `depth_stats_only` | 0,2728 / 0,2947 | 0,3638 / 0,4014 |
+| `depth_stats_mlp` | 0,3380 / 0,3381 | 0,4476 / 0,4476 |
+| Δ `depth_stats_mlp` − `depth_stats_only` | +0,065 / **+0,043** | +0,084 / **+0,046** |
+
+- MRR trong ảnh không chính vật (`excl_known` của E1, 3 seed): `depth_stats_only` 0,5517 / 0,5944, `depth_stats_mlp`
+  0,5561 / 0,5939, `box_grid9` 0,5770 / 0,6132. **Trong ảnh, depth phi tuyến không giúp chọn đúng vật.**
+- MRR đoán quan hệ (không dính chính vật, không có lối tắt cùng ảnh): 0,510 → 0,554 (Spatial-VRD), 0,461 → 0,528 (VRD-Trans).
+
+Cách đọc tạm (chưa có đối chứng): mức tăng +0,065 / +0,084 gồm (1) quy tắc "không phải chính nó", (2) phần còn lại trên toàn
+bộ thực thể mà trong ảnh không có, nhiều khả năng là nhận ra ứng viên cùng ảnh (hai box cắt từ một bản đồ depth khớp nhau),
+(3) phần đoán quan hệ, có thể là thông tin depth thật. **Mô hình chính không đổi** (như 8.4). Câu "dạng tuyến tính làm phí
+depth" của 8.4 không được viết vào bài nếu không kèm 14.5. Phát hiện phụ cho bài: TransE trên scene graph để chính vật đang hỏi
+vượt đáp án ở khoảng 60% truy vấn trong ảnh; ảnh hưởng mọi ô gần như nhau nên không đảo các so sánh cũ.
+
+### 14.3 Ô `box_mlp`
+
+`box_mlp` = biến thể `depth_stats_mlp` với bảng box của E2 (`box_geometry.pt:box`, 9 số: x1, y1, x2, y2, w, h, tâm x, tâm y,
+log(w h), chia cho kích thước ảnh) thay cho grid9. Cùng vai trò với `box` (E2) so với `depth_stats_only`: kênh tuyến tính
+W_s và phần chấm cặp đều nhận box. Spatial-VRD và VRD-Trans, tune như P2.10 vào `geometry-e15/<dataset>/box_mlp/`, E3 3 seed,
+kiểm seed 42. Bảng box dựng lại trong notebook và kiểm như E2 (`build_box_table`).
+
+### 14.4 Đánh giá lại không có chính vật đang hỏi
+
+Chỉ đánh giá, từ checkpoint E3: 6 ô (`no_depth`, `depth_stats_only`, `box`, `box_grid9`, `depth_stats_mlp`, `box_mlp`) × 3
+seed × 2 bộ VRD = 36 lần. Mỗi lần:
+1. Dựng lại mô hình từ checkpoint với đúng bảng của ô (bảng box kiểm sha256 theo `e3_cell.json`).
+2. Đánh giá test như cũ; MRR phải lặp lại MRR test của E3 (lệch tối đa 1e-4), không thì dừng và không ghi gì.
+3. Đánh giá lại với tập lọc có thêm (e, r, e) cho mọi vật của bộ ba test, ghi file rank (toàn bộ thực thể, trong ảnh, quan hệ)
+   và metrics vào `geometry-e15-noself/<dataset>/<ô>/`.
+
+Bốn thước đo: **N** = MRR toàn bộ thực thể không chính vật, **I** = MRR trong ảnh không chính vật, **R** = MRR đoán quan hệ,
+**X** = xếp hạng đáp án chỉ so với ứng viên ở ảnh khác (không chính vật). X tính từ hai file rank: mỗi chiều
+rank_X = rank_N − rank_I + 1 (cùng tập lọc, cùng luật bằng điểm; ứng viên trong ảnh là tập con của mọi thực thể).
+
+### 14.5 Luật đọc (đặt 22/12/2026, trước khi có số của `box_mlp`)
+
+Luật viết sau khi đã thấy số seed 42 của 14.2 cho `no_depth`, `depth_stats_only`, `depth_stats_mlp`; chưa thấy số nào của
+`box_mlp` và chưa thấy N, I của `box`, `box_grid9` không chính vật. Bài ghi rõ điều này.
+
+Phán quyết mỗi cặp trên mỗi thước đo bằng `e3_summary.verdict` (bootstrap theo bộ ba trong từng seed, ngưỡng 0,003), cả hai bộ
+VRD. Ba cặp: A = `depth_stats_mlp` − `depth_stats_only`, B = `box_mlp` − `box`, C = `depth_stats_mlp` − `box_mlp`.
+
+1. **Chọn đúng vật trong ảnh.** A trên I "có" ở cả hai bộ → "depth phi tuyến giúp chọn đúng vật trong ảnh". Ngược lại →
+   "không".
+2. **Lối tắt cùng ảnh** (sửa 22/12/2026, xem cuối mục). A trên X "có" ở cả hai bộ → "phần chấm cặp đẩy đáp án lên trên các
+   ứng viên ở ảnh khác". Ngược lại → "không có lối tắt". Báo kèm A trên N, I và B trên N, I, X: nếu box không có mẫu này thì
+   lối tắt là riêng của depth (hai box cắt từ cùng một bản đồ depth).
+3. **Loại quan hệ.** A trên R "có" ở cả hai bộ → "depth phi tuyến mang thông tin loại quan hệ mà dạng tuyến tính bỏ phí". Khi
+   đó đọc C trên R: "có" cả hai bộ → "nhiều hơn box"; "bằng" cả hai → "ngang box"; "có (âm)" cả hai → "box mang nhiều hơn";
+   còn lại → "chưa nhất quán". A trên R không "có" ở cả hai bộ → "không có bằng chứng về thông tin quan hệ".
+4. **Của depth hay của dạng chấm.** B trên I "có" ở cả hai bộ → "dạng chấm cặp cũng giúp box chọn đúng vật: phần lợi thuộc về
+   bộ chấm điểm, không riêng depth". B trên I "bằng" cả hai bộ → "dạng chấm cặp không giúp box trong ảnh". Còn lại → "chưa
+   nhất quán".
+5. **Mô hình chính.** Chỉ cân nhắc đổi sang mô hình có phần chấm cặp khi A "có" trên cả N và I ở cả hai bộ. Ngược lại mô hình
+   chính không đổi; nhánh 3 (nếu đúng) được báo như một kết quả phân tích về đoán quan hệ.
+6. **Chỉ báo:** bảng N, I, R, X của cả 6 ô; `known_beats_truth` từng ô; cặp `box_grid9` − `box` trên mọi thước đo (C4 khi bỏ
+   chính vật).
+
+**Sửa luật 2 (22/12/2026, người dùng duyệt).** Bản đầu đọc lối tắt gián tiếp: "A trên N có ở cả hai bộ và A trên I không có ở
+bộ nào". Bản đó viết khi đã thấy I của `depth_stats_mlp` và `depth_stats_only` (14.2: +0,0044 trên Spatial-VRD, vừa qua ngưỡng
+0,003), nên sẽ ra "không có lối tắt" chỉ vì một phần tăng trong ảnh nhỏ hơn khoảng 10 lần phần tăng N. Bản mới đo thẳng điều
+cần hỏi (X). Luật mới được viết trước khi tính X cho bất kỳ ô nào.
+
+### 14.6 Code
+
+- `scripts/e3_cells.py`: `box_mlp` vào `E15_CELLS` của hai bộ VRD (biến thể `depth_stats_mlp`, bảng `box`).
+- Notebook: ô tune E15 có thêm nhánh `box_mlp` (dựng bảng box); ô E3 lấy bảng box cho `box_mlp`; ô mới "E15 bỏ chính vật"
+  chạy 14.4 cho các ô đã có checkpoint E3 và đẩy lên `geometry-e15-noself/`.
+- `core/models/evaluation.py`: `add_self_filter(all_true, triples)` (tập lọc mới, không sửa tập cũ).
+- `scripts/noself_eval.py`: một checkpoint → kiểm lặp lại MRR E3 → đánh giá không chính vật → file rank và metrics.
+- `scripts/e15_summary.py`: đọc `geometry-e15-noself/`, bốn thước đo, ba cặp, luật 14.5.
+- Test viết trước: tập lọc thêm đúng (e, r, e) và không đổi tập cũ; với mô hình nhỏ, rank không chính vật = rank cũ trừ 1 khi
+  chính vật vượt đáp án; `noself_eval` dừng khi MRR không lặp lại; luật 14.5 trên số giả cho từng nhánh; ô `box_mlp` trong
+  `e3_cells` (biến thể, thư mục, bảng).
+
+Đã chốt khi viết code (22/12/2026):
+- Bảng box của `box`, `box_grid9`, `box_mlp` được notebook dựng lại (`build_box_table`) và so sha256 các cột dùng
+  (`e3_cells.table_digest`) với `table_sha256` của `e3_cell.json` trước khi đánh giá lại; khác thì bỏ qua ô đó. Các ô dùng bảng
+  của bộ dữ liệu chỉ dựa vào kiểm "lặp lại MRR E3".
+- `noself_eval.py` thoát mã 3 khi MRR không lặp lại E3 (như `train.py --expect-valid`) và không ghi file nào.
+- Thử trên máy (Spatial-VRD seed 42): `depth_stats_only`, `depth_stats_mlp`, `box` lặp lại đúng MRR test E3 (0,2728;
+  0,3380; 0,2921); không chính vật: N 0,2947 / 0,3381 / 0,3140, I 0,5524 / 0,5575 / 0,5744, R 0,5098 / 0,5539 / 0,5050.
+
+### 14.7 Ước lượng GPU
+
+Tune `box_mlp` khoảng 4–7 giờ cho hai bộ (như `depth_stats_mlp`), E3 3 seed khoảng 2–4 giờ, đánh giá lại 36 lần × 1–2 phút
+khoảng 1 giờ. Tổng khoảng 7–12 giờ Molab.

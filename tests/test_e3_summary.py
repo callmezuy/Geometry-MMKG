@@ -102,6 +102,11 @@ def test_e11_readers():
                   {vrd[0]: "equal", vrd[1]: "unclear"}):
         assert es.read_e15_linear(other)[0] == "inconsistent", other
     assert es.read_e15_linear({vrd[0]: "yes"})[0] == "incomplete"
+    # spec 14.2: the "yes" text points to the check without the query entity before any reading as depth information
+    assert "e15_summary" in es.read_e15_linear({d: "yes" for d in vrd})[1]
+    # spec 14.3: the box_mlp control pairs are reported (rules in e15_summary)
+    for p in (("box_mlp", "box"), ("depth_stats_mlp", "box_mlp")):
+        assert p in [q[:2] for q in es.PAIRS["vrd"]], p
     assert es.read_e11_c2("equal")[0] == "holds"
     assert es.read_e11_c2("yes")[0] == "rewrite" and es.read_e11_c2("yes (negative)")[0] == "rewrite"
     assert es.read_e11_c2("unclear")[0] == "report as is"

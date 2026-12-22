@@ -73,12 +73,14 @@ E14_CELLS = {
 E14_VARIANT = {"crop_stats": "depth_stats_only"}
 E14_TABLE = {"crop_stats": ("geometry-e14/Spatial-VRD/ent_depth_stats_crop.pt", None)}
 # E15 H4 (same spec 7.3): the variant depth_stats_mlp (depth_stats_only + a relation-specific non-linear depth term,
-# core/models/depth_pair.py) with the dataset's own depth table, tuned in geometry-e15/<dataset>/<cell>/.
+# core/models/depth_pair.py) with the dataset's own depth table, tuned in geometry-e15/<dataset>/<cell>/. The control
+# box_mlp (spec 14.3): the same variant fed the E2 box table (box_geometry.pt key E15_BOX_KEY) instead of grid9.
 E15_CELLS = {
-    "Spatial-VRD": ("depth_stats_mlp",),
-    "Spatial-VRD-Trans": ("depth_stats_mlp",),
+    "Spatial-VRD": ("depth_stats_mlp", "box_mlp"),
+    "Spatial-VRD-Trans": ("depth_stats_mlp", "box_mlp"),
 }
-E15_VARIANT = {"depth_stats_mlp": "depth_stats_mlp"}
+E15_VARIANT = {"depth_stats_mlp": "depth_stats_mlp", "box_mlp": "depth_stats_mlp"}
+E15_BOX_KEY = {"box_mlp": "box"}
 CELLS = {
     "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"] + E12_CELLS["FB15k-237-IMG"],
     "FB15K-237-ind": MMKG_CELLS,

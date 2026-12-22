@@ -28,6 +28,11 @@ computed when `entity_image` (image id of every entity) is given; reported only,
   * in-image ranking: the candidates of a query are the entities of the image of the known entity (every true
     answer of a scene graph lies in that image); same filter and tie rule as the main metric;
   * relation prediction (h, ?, t): rank the true relation among all R relations, filtered with {(h, t): {r}}.
+
+Without the query entity itself (E15 follow-up, docs/superpowers/specs/2026-12-19-e14-e15-why-depth-design.md 14.4):
+no triple joins an entity to itself, yet the known entity of a query (h for (h, r, ?), t for (?, r, t)) is a candidate
+under the protocol above. add_self_filter() returns a filter set that also holds (e, r, e) for every entity of the
+evaluated triples, so the known entity is not counted in any of the three rankings; reported only.
 """
 import csv
 from collections import defaultdict
@@ -49,6 +54,17 @@ def _metrics(ranks):
         "hits@10": float(np.mean(ranks <= 10)),
         "n": int(ranks.size),
     }
+
+
+def add_self_filter(all_true_triplets, triples):
+    """A new filter set {(h, r): set(t)}: all_true_triplets plus (h, r, h) and (t, r, t) for every (h, r, t) of
+    triples, so a tail query (h, r, ?) does not count h and a head query (?, r, t) does not count t (module docstring).
+    The input is not modified."""
+    out = {k: set(v) for k, v in all_true_triplets.items()}
+    for h, r, t in (triples.tolist() if hasattr(triples, "tolist") else triples):
+        out.setdefault((h, r), set()).add(h)
+        out.setdefault((t, r), set()).add(t)
+    return out
 
 
 def _head_filter(all_true_triplets):

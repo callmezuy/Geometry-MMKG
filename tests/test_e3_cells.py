@@ -37,16 +37,16 @@ def test_cells_and_seeds():
     # + E12 (2 cells x 3 seeds on Spatial-VRD, 1 x 3 on FB15k-237-IMG, 1 x 1 on MKG-Y)
     # + E13 7.4 (grid25_stats x 3 seeds on Spatial-VRD and Spatial-VRD-Trans)
     # + E14 H3 (crop_stats x 3 seeds on Spatial-VRD and Spatial-VRD-Trans)
-    # + E15 H4 (depth_stats_mlp x 3 seeds on Spatial-VRD and Spatial-VRD-Trans)
-    assert sum(len(e3.CELLS[d]) * len(e3.SEEDS[d]) for d in e3.CELLS) == 59 + 18 + 15 + 10 + 6 + 6 + 6
+    # + E15 H4 (depth_stats_mlp x 3 seeds on Spatial-VRD and Spatial-VRD-Trans) + its box_mlp control (same)
+    assert sum(len(e3.CELLS[d]) * len(e3.SEEDS[d]) for d in e3.CELLS) == 59 + 18 + 15 + 10 + 6 + 6 + 6 + 6
     assert set(e3.CELLS) == set(e3.SEEDS)
     assert e3.SEEDS["MKG-Y"] == (42,) and e3.SEEDS["Spatial-VG"] == (42,) and e3.SEEDS["Spatial-VRD"] == (42, 43, 44)
     assert e3.CELLS["FB15k-237-IMG"] == ("no_depth", "fixed", "fixed_no_rgb", "fixed_no_text", "text_only",
                                          "fixed_dav2", "rgb_only")
     assert e3.CELLS["Spatial-VRD"][7:10] == ("depth_stats_no_rgb", "depth_stats_no_text", "text_only")
-    assert e3.CELLS["Spatial-VRD"][10:12] == e3.CELLS["Spatial-VRD-Trans"][-5:-3] == ("dav2_stats", "dav2_box_grid9")
-    assert e3.CELLS["Spatial-VRD"][-5:] == ("rgb_only", "depth_alone_stats", "grid25_stats", "crop_stats",
-                                            "depth_stats_mlp")
+    assert e3.CELLS["Spatial-VRD"][10:12] == e3.CELLS["Spatial-VRD-Trans"][-6:-4] == ("dav2_stats", "dav2_box_grid9")
+    assert e3.CELLS["Spatial-VRD"][-6:] == ("rgb_only", "depth_alone_stats", "grid25_stats", "crop_stats",
+                                            "depth_stats_mlp", "box_mlp")
     assert e3.CELLS["MKG-Y"] == ("no_depth", "fixed", "text_only")
     assert e3.CELLS["FB15K-237-ind"] == ("no_depth", "fixed")
     for ds, cells in e3.E7_CELLS.items():
@@ -55,7 +55,7 @@ def test_cells_and_seeds():
     assert e3.CELLS["Spatial-VG"] == ("no_depth", "fixed", "depth_stats_only")
     assert e3.CELLS["Spatial-VRD-Trans"] == ("no_depth", "depth_stats_only", "depth_map_only", "fixed", "box",
                                              "box_grid9", "boxnorm", "dav2_stats", "dav2_box_grid9",
-                                             "grid25_stats", "crop_stats", "depth_stats_mlp")
+                                             "grid25_stats", "crop_stats", "depth_stats_mlp", "box_mlp")
     assert e3.cell_variant("boxnorm") == e3.cell_variant("box") == "depth_stats_only"
     assert e3.cell_variant("fixed") == "fixed"
 
@@ -91,7 +91,7 @@ def test_e13_cells():
 def test_e15_pair_cells():
     """E15 H4 (docs/superpowers/specs/2026-12-19-e14-e15-why-depth-design.md 7.3): the variant depth_stats_mlp with the
     dataset's own depth table (no --depth-stats), tuned in geometry-e15/<dataset>/depth_stats_mlp/."""
-    assert e3.E15_CELLS == {"Spatial-VRD": ("depth_stats_mlp",), "Spatial-VRD-Trans": ("depth_stats_mlp",)}
+    assert all(e3.E15_CELLS[ds][0] == "depth_stats_mlp" for ds in ("Spatial-VRD", "Spatial-VRD-Trans"))
     assert e3.cell_variant("depth_stats_mlp") == "depth_stats_mlp" and e3.is_e15("depth_stats_mlp")
     assert not e3.is_e15("crop_stats") and not e3.is_e14("depth_stats_mlp") and not e3.is_e13("depth_stats_mlp")
     for ds in e3.E15_CELLS:

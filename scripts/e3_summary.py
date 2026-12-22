@@ -60,7 +60,11 @@ PAIRS = {
             ("crop_stats", "no_depth", "E14 H3: depth of the box crop alone vs nothing"),
             ("depth_stats_only", "crop_stats", "E14 H3: depth in the shared scene vs the box crop alone"),
             ("boxnorm", "crop_stats", "E14 H3: per-box scale in the scene vs the box crop alone (reported only)"),
-            ("depth_stats_mlp", "depth_stats_only", "E15 H4: non-linear relation-specific depth term vs linear")],
+            ("depth_stats_mlp", "depth_stats_only", "E15 H4: non-linear relation-specific depth term vs linear"),
+            ("box_mlp", "box", "E15 control: non-linear pair term on the box vs linear (reported only; rules 14.5 in "
+                               "e15_summary)"),
+            ("depth_stats_mlp", "box_mlp", "E15 control: depth vs box, both non-linear (reported only; rules 14.5 in "
+                                           "e15_summary)")],
     "vg": [("depth_stats_only", "no_depth", "depth (main model)"),
            ("fixed", "no_depth", "depth (with the depth vector)"),
            ("fixed", "depth_stats_only", "depth vector, with depth statistics")],
@@ -289,7 +293,9 @@ def read_e15_linear(v):
     if all(v[d] == "yes" for d in VRD_SETS):
         return "linear form wastes depth", ("the way TransE uses depth (linear, shared by every relation) wastes part "
                                             f"of the depth information ({detail}); re-read E6 T3 and E9 on the new "
-                                            "cell; the main model does not change")
+                                            "cell; the main model does not change. Not to be read as depth "
+                                            "information before the check without the query entity (spec 14.2) and "
+                                            "the rules 14.5 of scripts/e15_summary.py")
     if all(v[d] == "equal" for d in VRD_SETS):
         return "linear form not the bottleneck", ("the linear form is not the bottleneck; the 9 numbers carry little "
                                                   f"relation information (as the MLP probe) ({detail})")

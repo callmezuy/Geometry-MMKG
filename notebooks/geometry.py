@@ -1392,7 +1392,8 @@ def _(DATASET, mo):
     # E15 H4 (RESEARCH_PLAN P6.0, thiết kế 19/12/2026 mục 7): `depth_stats_mlp` = `depth_stats_only` cộng thêm phần chấm
     # điểm depth phi tuyến theo quan hệ (core/models/depth_pair.py), bảng 9 số của bộ dữ liệu, tune như P2.10 rồi E3.
     e15_btn = mo.ui.run_button(label="▶ Chạy tune E15")
-    _arms = {"Spatial-VRD": ["depth_stats_mlp"], "Spatial-VRD-Trans": ["depth_stats_mlp"]}.get(DATASET, [])
+    _arms = {"Spatial-VRD": ["depth_stats_mlp", "box_mlp"],
+             "Spatial-VRD-Trans": ["depth_stats_mlp", "box_mlp"]}.get(DATASET, [])
     e15_arms_ui = mo.ui.multiselect(options=_arms, value=_arms, label="Ô")
     mo.vstack([
         mo.md(f"### E15 H4 `{DATASET}`: TransE có làm phí thông tin depth không\n\n"
@@ -1400,8 +1401,10 @@ def _(DATASET, mo):
               "w_r riêng cho từng quan hệ và bằng 0 lúc khởi tạo. Bảng 9 số là bảng của bộ dữ liệu (như "
               "`depth_stats_only`). Đánh giá chậm hơn vì phần chấm theo cặp (đầu, đuôi) phải tính cho mọi ứng viên. Tune "
               "như P2.10: lưới gốc rồi luật biên / hội tụ, seed 42, **chỉ valid**. Kết quả: "
-              "`geometry-e15/<dataset>/depth_stats_mlp/depth_stats_mlp/<cấu hình>/`. Sau đó chạy ô `depth_stats_mlp` ở "
-              "phần E3. Chỉ có cho Spatial-VRD và Spatial-VRD-Trans."),
+              "`geometry-e15/<dataset>/<ô>/depth_stats_mlp/<cấu hình>/`. Sau đó chạy ô đó ở phần E3. Chỉ có cho "
+              "Spatial-VRD và Spatial-VRD-Trans.\n\n"
+              "`box_mlp` (đối chứng, thiết kế mục 14.3): cùng biến thể nhưng nhận bảng box của E2 (9 số, dựng lại và "
+              "kiểm như E2) thay cho 9 số depth."),
         e15_arms_ui,
         e15_btn,
     ])
@@ -1409,7 +1412,19 @@ def _(DATASET, mo):
 
 
 @app.cell
-def _(DATASET, DATA_DIR, REPO_ROOT, e15_arms_ui, e15_btn, hf_token_ui, mo, os, sys, tune_depth_stats_arm):
+def _(
+    DATASET,
+    DATA_DIR,
+    REPO_ROOT,
+    build_box_table,
+    e15_arms_ui,
+    e15_btn,
+    hf_token_ui,
+    mo,
+    os,
+    sys,
+    tune_depth_stats_arm,
+):
     mo.stop(not e15_btn.value, mo.md("⏸ Bấm **▶ Chạy tune E15** để bắt đầu."))
     _token = hf_token_ui.value.strip()
     mo.stop(not _token, mo.md("⚠ Chưa nhập HF token ở ô phía trên."))
@@ -1419,8 +1434,15 @@ def _(DATASET, DATA_DIR, REPO_ROOT, e15_arms_ui, e15_btn, hf_token_ui, mo, os, s
     e15_status = {}
     for _arm in e15_arms_ui.value:
         _variant = _e3c.cell_variant(_arm)
-        _args = ["--data", DATA_DIR, "--variant", _variant]
-        tune_depth_stats_arm("geometry-e15", _arm, None, _e3c.predicted_options_tag(_args), e15_status, _token,
+        _spec = None
+        if _arm in _e3c.E15_BOX_KEY:
+            try:
+                _spec = f"{build_box_table()}:{_e3c.E15_BOX_KEY[_arm]}"
+            except RuntimeError as _e:
+                e15_status[_arm] = f"bảng box không qua kiểm tra, bỏ qua: {_e}"
+                continue
+        _args = ["--data", DATA_DIR, "--variant", _variant] + (["--depth-stats", _spec] if _spec else [])
+        tune_depth_stats_arm("geometry-e15", _arm, _spec, _e3c.predicted_options_tag(_args), e15_status, _token,
                              variant=_variant)
     mo.md("### E15 tune\n\n" + ("\n".join(f"- `{_k}`: {_s}" for _k, _s in e15_status.items())
                                  or "Không còn điểm nào cần chạy."))
@@ -1537,6 +1559,10 @@ def _(
                 _spec, _sha = fetch_e13_table(_cell, _token)
             elif e3c.is_e14(_cell):
                 _spec, _sha = fetch_e14_table(_cell, _token)
+            elif _cell in e3c.E15_BOX_KEY:
+                _box = _box or build_box_table()
+                _key = e3c.E15_BOX_KEY[_cell]
+                _spec, _sha = f"{_box}:{_key}", e3c.table_digest(_box, (_key,))
         except RuntimeError as _e:
             e3_status[_cell] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
             continue
@@ -1626,6 +1652,142 @@ def _(DATASET, DATA_DIR, MODEL, REPO_ROOT, RESULTS_REPO, WORK_DIR, e3_status, hf
     _root = os.path.join(_local, _e3_dir)
     mo.stop(not os.path.isdir(os.path.join(_root, DATASET)), mo.md("Chưa có lần chạy E3 nào."))
     _md, _ = _e3s.summarize(_root, os.path.dirname(DATA_DIR), [DATASET], model=MODEL)
+    mo.md(_md)
+    return
+
+
+@app.cell
+def _(DATASET, mo):
+    # E15 bỏ chính vật (thiết kế 2026-12-19 mục 14.4): đánh giá lại test từ checkpoint E3, không train.
+    noself_btn = mo.ui.run_button(label="▶ Chạy E15 bỏ chính vật")
+    _cells = (["no_depth", "depth_stats_only", "box", "box_grid9", "depth_stats_mlp", "box_mlp"]
+              if DATASET in ("Spatial-VRD", "Spatial-VRD-Trans") else [])
+    noself_cells_ui = mo.ui.multiselect(options=_cells, value=_cells, label="Ô")
+    mo.vstack([
+        mo.md(f"### E15 `{DATASET}`: đánh giá lại không có chính vật đang hỏi\n\n"
+              "Dữ liệu không có bộ ba nào nối một vật với chính nó, nhưng vật đã biết của truy vấn vẫn nằm trong danh "
+              "sách ứng viên. Ô này lấy checkpoint E3 của từng ô và seed, đánh giá test như E3 (MRR phải lặp lại MRR "
+              "test của E3, lệch tối đa 1e-4, không thì dừng và không ghi gì), rồi đánh giá lại với vật đó bị loại "
+              "(`scripts/noself_eval.py`). Mỗi lần khoảng 1–2 phút, không train. Kết quả: "
+              "`geometry-e15-noself/<dataset>/<ô>/`; lần đã có thì bỏ qua. Ô nào chưa có E3 thì bỏ qua. Chỉ có cho "
+              "Spatial-VRD và Spatial-VRD-Trans."),
+        noself_cells_ui,
+        noself_btn,
+    ])
+    return noself_btn, noself_cells_ui
+
+
+@app.cell
+def _(
+    DATASET,
+    DATA_DIR,
+    REPO_ROOT,
+    RESULTS_REPO,
+    WORK_DIR,
+    build_box_table,
+    hf_token_ui,
+    json,
+    mo,
+    noself_btn,
+    noself_cells_ui,
+    os,
+    push_results,
+    remote_files,
+    snapshot_download,
+    subprocess,
+    sys,
+):
+    mo.stop(not noself_btn.value, mo.md("⏸ Bấm **▶ Chạy E15 bỏ chính vật** để bắt đầu."))
+    _token = hf_token_ui.value.strip()
+    mo.stop(not _token, mo.md("⚠ Chưa nhập HF token ở ô phía trên."))
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e3_cells as _e3c
+    import noself_eval as _ne
+
+    _done = remote_files(f"{_ne.ROOT}/{DATASET}", _token)
+    _hf = os.path.join(WORK_DIR, "hf_results")
+    noself_status = {}
+    _box = None
+    for _cell in noself_cells_ui.value:
+        _e3sub = f"geometry-e3/{DATASET}/{_cell}"
+        snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf,
+                          allow_patterns=[f"{_e3sub}/{_e3c.RECORD}", f"{_e3sub}/metrics_*.json"])
+        _dir = os.path.join(_hf, *_e3sub.split("/"))
+        if not os.path.exists(os.path.join(_dir, _e3c.RECORD)):
+            noself_status[_cell] = "chưa có E3, bỏ qua"
+            continue
+        _rec = _e3c.read_json(os.path.join(_dir, _e3c.RECORD))
+        _spec = "data"
+        _key = _cell if _cell in _e3c.BOX_CELLS else _e3c.E15_BOX_KEY.get(_cell)
+        if _key:
+            try:
+                _box = _box or build_box_table()
+            except RuntimeError as _e:
+                noself_status[_cell] = f"bảng box không qua kiểm tra, bỏ qua: {_e}"
+                continue
+            if _e3c.table_digest(_box, (_key,)) != _rec.get("table_sha256"):
+                noself_status[_cell] = "bảng box khác bảng của E3, bỏ qua"
+                continue
+            _spec = f"{_box}:{_key}"
+        elif _rec.get("depth_stats"):
+            noself_status[_cell] = f"bảng `{_rec['depth_stats']}` chưa được hỗ trợ ở ô này, bỏ qua"
+            continue
+        for _s in _e3c.SEEDS[DATASET]:
+            _k = f"{_cell} seed {_s}"
+            _stem = _e3c.stem(DATASET, _rec["variant"], _rec["options_tag"], _s)
+            if f"{_cell}/metrics_noself_{_stem}.json" in _done:
+                noself_status[_k] = "đã có"
+                continue
+            _m3 = os.path.join(_dir, f"metrics_{_stem}.json")
+            if not os.path.exists(_m3) or "test" not in _e3c.read_json(_m3):
+                noself_status[_k] = "E3 chưa có test, bỏ qua"
+                continue
+            snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf,
+                              allow_patterns=[f"{_e3sub}/ckpt_{_stem}.pt"])
+            _ckpt = os.path.join(_dir, f"ckpt_{_stem}.pt")
+            if not os.path.exists(_ckpt):
+                noself_status[_k] = "không có checkpoint E3, bỏ qua"
+                continue
+            _sub = _ne.out_dir(DATASET, _cell)
+            _out = os.path.join(WORK_DIR, "results", *_sub.split("/"))
+            print(f"=== E15 bỏ chính vật: {DATASET} {_cell} seed {_s} ===", flush=True)
+            _rc = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "scripts", "noself_eval.py"), "--data",
+                                  DATA_DIR, "--ckpt", _ckpt, "--e3-metrics", _m3, "--depth-stats", _spec,
+                                  "--out", _out], text=True, capture_output=True, cwd=REPO_ROOT)
+            print(_rc.stdout[-3000:] + _rc.stderr[-3000:], flush=True)
+            if _rc.returncode == 0:
+                _res = json.load(open(os.path.join(_out, f"metrics_noself_{_stem}.json"), encoding="utf-8"))
+                noself_status[_k] = (f"xong (MRR {_res['normal']['mrr']:.4f} → không chính vật "
+                                     f"{_res['noself']['mrr']:.4f})")
+                push_results(_out, _sub, _token)
+            elif _rc.returncode == _ne.MISMATCH_EXIT:
+                noself_status[_k] = "MRR không lặp lại E3, không ghi gì (xem log)"
+            else:
+                noself_status[_k] = f"lỗi (exit {_rc.returncode})"
+    mo.md("### E15 bỏ chính vật\n\n" + ("\n".join(f"- `{_k}`: {_v}" for _k, _v in noself_status.items())
+                                         or "Không có ô nào được chọn."))
+    return (noself_status,)
+
+
+@app.cell
+def _(REPO_ROOT, RESULTS_REPO, WORK_DIR, hf_token_ui, mo, noself_status, os, snapshot_download, sys):
+    # Bảng và luật 14.5 (scripts/e15_summary.py) trên cả hai bộ VRD, từ geometry-e15-noself/.
+    _ = noself_status
+    _token = hf_token_ui.value.strip()
+    mo.stop(not _token, mo.md("Nhập HF token để xem bảng E15 bỏ chính vật."))
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e15_summary as _e15s
+
+    _local = os.path.join(WORK_DIR, "hf_results")
+    try:
+        snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_local,
+                          allow_patterns=["geometry-e15-noself/*/*/metrics_noself_*.json",
+                                          "geometry-e15-noself/*/*/ranks_*_test_noself*.csv"])
+    except Exception as _e:
+        print(f"Không tải được kết quả từ HF: {_e}")
+    _root = os.path.join(_local, "geometry-e15-noself")
+    mo.stop(not os.path.isdir(_root), mo.md("Chưa có lần đánh giá lại nào."))
+    _md, _ = _e15s.summarize(_root, [_d for _d in _e15s.SETS if os.path.isdir(os.path.join(_root, _d))])
     mo.md(_md)
     return
 
