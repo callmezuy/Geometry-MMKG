@@ -31,7 +31,8 @@ def _():
           trong triple nào), bỏ ảnh giữ chỗ (`image_index.tsv`), nên 249 thực thể không có ảnh.
         - Môi trường: Python 3.10 riêng, torch 2.7.1 (CUDA 12.8, cần cho GPU Blackwell), transformers 4.19.0 (đúng
           bản tác giả), Lightning 1.9.5 qua `scripts/mkgformer_main.py` (trả lại 3 thuộc tính Trainer mà
-          `num_training_steps` cần; lịch lr y như bản gốc).
+          `num_training_steps` cần, và `--max_steps 1000000000` vì mặc định của Lightning 1.9 làm lr = 0;
+          lịch lr y như bản gốc, log in dòng "lr schedule").
         - `--seed 42` (mặc định của tác giả là 7); `--num_workers 16` (gốc 4; chỉ tốc độ nạp ảnh).
         - `scripts/patch_mkgformer.py`: ghi rank theo luật đếm chặt cho `compute_metrics.py`; metric của MKGformer
           vẫn in trong log như cũ.

@@ -53,7 +53,9 @@ if ! $PY -c "import torch, sys; sys.exit(0 if torch.cuda.is_available() else 1)"
 fi
 {
   ($PY -m pip install -q uv gdown || uv pip install --python $PY uv gdown) &&
-  { [ -x $VPY ] || $PY -m uv venv --python 3.10 $VENV; } &&
+  # a new Molab session keeps only the .py/.md files of the old venv (no bin/python, no pyvenv.cfg): uv refuses that
+  # folder, also with --clear, so remove it first
+  { [ -x $VPY ] || { rm -rf $VENV && $PY -m uv venv --python 3.10 $VENV; }; } &&
   $PY -m uv pip install --python $VPY "torch==2.7.1" --index-url https://download.pytorch.org/whl/cu128 &&
   $PY -m uv pip install --python $VPY "transformers==4.19.0" "tokenizers==0.12.1" "pytorch_lightning==1.9.5" \
     "torchmetrics==0.11.4" "numpy==1.26.4" "setuptools==69.5.1" pillow tensorboard &&
