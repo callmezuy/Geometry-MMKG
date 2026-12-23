@@ -1,6 +1,6 @@
 # Kế Hoạch Nghiên Cứu & Danh Sách Công Việc
 
-**Cập nhật:** 05/12/2026 (góp ý người hướng dẫn 05/12, thêm E12 phần đóng góp của từng modality và E13 thông tin 3D, P6.0); 04/12/2026 (E11 FB15k-237-IMG 3 seed: C2 đứng được với DAV2; tune baseline bắt đầu trên Molab, tiến độ ở P4.0; B của MoMoK VRD-Trans, SNAG MKG-Y và FB15k-237-IMG; bảng giờ GPU tính lại; 03/12: E7 FB15k-237-IMG, Feature-TransE E3 Spatial-VRD và VRD-Trans, MoMoK lần 5–6, E11 FB tune; 02/12: E11 hai bộ VRD, E7 Spatial-VRD; trước đó 29/11: P6.0 sửa theo góp ý người hướng dẫn, thêm E6 trước / sau, E7, E8, E9). **Dữ liệu:** v0 (tag `v0` trên HF, mục P0). Mọi thí nghiệm chạy trên dữ liệu v0 và theo giao thức ở mục 4.
+**Cập nhật:** 23/12/2026 (E14, E15 theo góp ý của thầy thứ hai 19/12: vì sao depth không giúp MMKG và vì sao phần chấm cặp phi tuyến tăng mạnh trên scene graph, P6.0); 05/12/2026 (góp ý người hướng dẫn 05/12, thêm E12 phần đóng góp của từng modality và E13 thông tin 3D, P6.0); 04/12/2026 (E11 FB15k-237-IMG 3 seed: C2 đứng được với DAV2; tune baseline bắt đầu trên Molab, tiến độ ở P4.0; B của MoMoK VRD-Trans, SNAG MKG-Y và FB15k-237-IMG; bảng giờ GPU tính lại; 03/12: E7 FB15k-237-IMG, Feature-TransE E3 Spatial-VRD và VRD-Trans, MoMoK lần 5–6, E11 FB tune; 02/12: E11 hai bộ VRD, E7 Spatial-VRD; trước đó 29/11: P6.0 sửa theo góp ý người hướng dẫn, thêm E6 trước / sau, E7, E8, E9). **Dữ liệu:** v0 (tag `v0` trên HF, mục P0). Mọi thí nghiệm chạy trên dữ liệu v0 và theo giao thức ở mục 4.
 
 ---
 
@@ -1387,6 +1387,16 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
     3. Trên FB15k-237-IMG text giúp còn RGB và depth không (E7), mà depth lấy từ RGB: dễ bị hỏi depth có quan trọng không
        hay chỉ làm phức tạp thêm.
     Trả lời bằng E12 (ý 1, 3) và E13 (ý 2), duyệt 05/12/2026.
+  - **Góp ý của thầy thứ hai (19/12/2026, sau khi đọc báo cáo tiến độ 04/12/2026):**
+    1. Kết quả nhiều số nhưng nhóm mới **biết** depth giúp hay không, chưa **hiểu vì sao**; phải hiểu vì sao depth không
+       giúp MMKG thì mới tìm được cách giải quyết.
+    2. Đặt giả thuyết rồi kiểm từng giả thuyết.
+    3. Ví dụ: depth sinh ra từ RGB nên DINO(RGB) và DINO(depth) thường mang cùng thông tin; DINO chỉ được train trên ảnh
+       RGB, dùng cho ảnh depth là sai miền.
+    4. Kiểm lại cách chuẩn hoá: depth vốn là tương đối, nhưng khi đi vào h thì thành tuyệt đối.
+    5. Thử cách biểu diễn khác TransE: TransE khó mô hình quan hệ phi tuyến giữa depth và quan hệ trong scene graph.
+    Trả lời bằng E14 (ý 1–3), giải thích từ code (ý 4) và E15 (ý 5); thiết kế
+    `docs/superpowers/specs/2026-12-19-e14-e15-why-depth-design.md`, duyệt 19/12/2026.
   - **Chuỗi phân tích chính (sửa 29/11/2026):** mỗi mắt xích chặn câu phản biện tự nhiên nhất của mắt xích trước.
     1. **Quan sát:** depth chỉ giúp khi các thực thể có chung một không gian nhìn (MMSG), không giúp MMKG (C2, Δdepth trên
        6 bộ, E3).
@@ -1430,7 +1440,7 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
     | C1 | Mô hình MMKG có embedding theo ID thất bại trên MMSG inductive vì là mô hình transductive, không phải vì thiếu depth; mô hình dựa trên đặc trưng chạy được ở cả 4 ô | Baseline và mô hình đề xuất trên cả 4 ô; cặp VRD / VRD-Trans; cơ chế và ví dụ trực quan (E8) | Một phần (NativE: VRD MRR 0,0051, MR 20.449, H@1 = 0). Cơ chế (đối chiếu code NativE 29/11): thực thể = trộn attention của embedding ID (500 chiều, khởi tạo ngẫu nhiên), ảnh và text; mẫu âm lấy trên toàn bộ thực thể; thực thể không có triplet train thì ID không bao giờ được kéo về đúng chỗ, và lúc train mô hình đi đường tắt qua ID. **E8 (01/12/2026):** ví dụ trực quan trên MKG-Y "có" (MoMoK ngang GeometryMMKG khi mọi thực thể đã thấy, rơi xuống mức ngẫu nhiên khi có thực thể mới; D = +0,199); NativE đặt 98 % attention vào ID, thay ID của thực thể mới tăng MRR gấp 7 (chẩn đoán). Giả thuyết "xếp ngẫu nhiên trong nhóm mới" bị bác bỏ (đáp án vẫn đứng trên khoảng 79 % ứng viên mới; tín hiệu còn nhưng quá yếu). Lưu ý: CMR không dùng ID mà trên VRD cũng chỉ 0,153, nên không viết "inductive là đủ để giải thích"; viết "mô hình ID chắc chắn fail, mô hình dựa trên đặc trưng có thể chạy được" |
     | C2 | Depth không giúp MMKG | Δdepth trên 3 bộ MMKG trong mức nhiễu, trên ít nhất 2 họ mô hình | **E3 (test): đúng với GeometryMMKG theo luật đặt trước**: `fixed` − `no_depth` "bằng" trên cả 3 bộ (+0,0011 / +0,0003 / −0,0028; MKG-Y 1 seed); thêm 3 seed Feature-TransE trên FB15k. Họ thứ hai: chờ E5. **Với DAV2 (E11 `fixed_dav2`, 3 seed, 04/12/2026): `fixed_dav2` − `no_depth` +0,0011 "bằng", tức C2 đứng được với hai mô hình depth trên FB15k-237-IMG.** Hai điều bài phải ghi: (1) đối chứng che ảnh **không sạch** trên FB15k-237-IMG và FB15K-237-ind (Δ_mask +0,0215 / +0,0109; sạch trên MKG-Y), tức hai biến thể đã khác nhau ở phần không thuộc ảnh, nên Δdepth ≈ 0 trên test đầy đủ phải đọc so với Δ_mask; (2) nhóm "một" âm nhưng "chưa rõ" (−0,005 / −0,009, các seed không cùng dấu). Chỉ đo qua vector depth, vốn vô dụng cả trên MMSG; E2b (3 seed) cuối cùng **chưa nhất quán** giữa hai bộ VRD (VRD "cần thang chung", VRD-Trans "một phần"; nhánh "không cần thang chung" bị loại ở cả hai), nên luận điểm "depth chỉ giúp khi có thang chung trong cảnh" vẫn là lập luận, không phải thí nghiệm trên MMKG |
     | C3 | Trên MMSG, phần lợi của depth đến từ số độ sâu theo vùng (hiệu độ sâu đầu − đuôi), không đến từ đặc trưng ảnh depth | Bảng 2 × 2 `depth_map_only` / `depth_stats_only` (P2.10), thước đo phụ (E1) | **E3 (3 seed, test): đúng theo luật đặt trước** trên cả hai bộ VRD: phần lợi của `depth_stats` "có" ở cả hai cặp (+0,0082 / +0,0052 trên VRD, +0,0124 / +0,0143 trên VRD-Trans), vector depth "bằng" ở cả hai cặp (|Δ̄| ≤ 0,0022). Spatial-VG (1 seed) cùng hướng: `depth_stats_only` − `no_depth` +0,0084 "có", vector depth thêm +0,0009 "bằng". Số phụ: vector depth vẫn tăng MRR trong ảnh trên VRD (+0,008) nhưng chỉ 0 đến +0,003 trên VRD-Trans, và làm giảm đoán quan hệ (−0,02 đến −0,05), nên viết "không giúp ở MRR chính". Hình học box 2D (gán tay) mạnh hơn: `box` − `depth_stats_only` +0,018 / +0,016, nên viết "`depth_stats` là đường depth duy nhất có ích, nhưng nhỏ hơn hình học 2D". E2b: phần lợi của `depth_stats` cần thang chung của ảnh (`depth_stats_only` − `boxnorm` +0,0068 "có" trên cả hai bộ), tức cái có ích là độ sâu tương đối giữa các vật cùng cảnh. **E6 theo nhóm (29/11/2026):** `depth_stats_only` − `no_depth` "có" ở GEOMETRIC và POSSESSIVE trên cả ba bộ, lớn nhất ở POSSESSIVE (+0,014 / +0,021 / +0,010); trên DEPTH-ORDER chỉ VG "có" (+0,005, 1 seed), VRD "bằng", VRD-Trans "chưa rõ". **E10 (01/12/2026):** giả thuyết "depth là tín hiệu hai vật ở cùng chỗ" "chưa nhất quán" (VRD, VG "có"; VRD-Trans "chưa rõ"), nên không viết như cơ chế. **E11 (02/12/2026, DAV2, 3 seed, test):** `dav2_stats` − `no_depth` "có" trên cả hai bộ VRD (+0,0096 / +0,0113), `dav2_stats` − `depth_stats_only` "bằng" (+0,0014 / −0,0011): câu "số độ sâu theo vùng giúp scene graph" đứng được với hai mô hình depth, và phần lợi không phụ thuộc mô hình depth **Feature-TransE (03/12/2026, 3 seed, test):** +Dstat − Control "có" trên Spatial-VRD (+0,0110) nhưng "bằng" trên VRD-Trans (+0,0026), vector depth "bằng" / "chưa rõ" (−0,0020 / +0,0074): theo luật đặt trước C3 không bị bác bỏ nhưng không mở rộng sang Feature-TransE (P3.1) |
-    | C4 | Depth có thêm gì ngoài hình học box 2D không | Đối chứng bằng box (E2) | **E3 (3 seed, test): có, nhỏ**: `box_grid9` − `box` +0,0060 (VRD) / +0,0113 (VRD-Trans), "có" trên cả hai bộ. Trên VRD-Trans gần như toàn bộ qua `image_first` (+0,019; trong ảnh 0,000), như E2; trên VRD chia đôi (`image_first` +0,004, trong ảnh +0,006). Đoán quan hệ giảm (−0,011 / −0,025). Tức phần depth thêm vào box chủ yếu giúp nhận ra vật thuộc ảnh nào, chỉ một phần nhỏ là hiểu quan hệ trong ảnh. **E6 (29/11/2026): phần depth thêm vào box không nằm ở quan hệ trước / sau** (T3: VRD "bằng" −0,0026, VRD-Trans "chưa rõ" +0,0062 → "chưa nhất quán giữa hai bộ"; T4: phần thêm dồn vào chỗ khác, VRD "có, âm" −0,0098). Phần thêm lớn nhất ở POSSESSIVE (+0,0155 / +0,0164, "có" trên cả hai bộ). Mắt xích 3 của chuỗi phân tích phải viết lại (xem dòng E6). **E10 (01/12/2026):** phần depth thêm vào box có lớn hơn ở cặp gần cùng độ sâu không: VRD "có", VRD-Trans "chưa rõ". **E11 (02/12/2026, DAV2):** C4 đứng được với DAV2: `dav2_box_grid9` − `box` "có" trên cả hai bộ (+0,0106 / +0,0105); DAV2 so với ZipDepth khi đã có box (chỉ báo): +0,0046 "có" / −0,0008 "bằng". Trước / sau với DAV2 (T3): VRD "có" +0,0060, VRD-Trans "chưa rõ" +0,0074 → chưa đủ bằng chứng rằng DAV2 giúp thứ tự trước / sau (cách viết duyệt 02/12/2026, xem mắt xích 3) |
+    | C4 | Depth có thêm gì ngoài hình học box 2D không | Đối chứng bằng box (E2) | **E3 (3 seed, test): có, nhỏ**: `box_grid9` − `box` +0,0060 (VRD) / +0,0113 (VRD-Trans), "có" trên cả hai bộ. Trên VRD-Trans gần như toàn bộ qua `image_first` (+0,019; trong ảnh 0,000), như E2; trên VRD chia đôi (`image_first` +0,004, trong ảnh +0,006). Đoán quan hệ giảm (−0,011 / −0,025). Tức phần depth thêm vào box chủ yếu giúp nhận ra vật thuộc ảnh nào, chỉ một phần nhỏ là hiểu quan hệ trong ảnh. **E6 (29/11/2026): phần depth thêm vào box không nằm ở quan hệ trước / sau** (T3: VRD "bằng" −0,0026, VRD-Trans "chưa rõ" +0,0062 → "chưa nhất quán giữa hai bộ"; T4: phần thêm dồn vào chỗ khác, VRD "có, âm" −0,0098). Phần thêm lớn nhất ở POSSESSIVE (+0,0155 / +0,0164, "có" trên cả hai bộ). Mắt xích 3 của chuỗi phân tích phải viết lại (xem dòng E6). **E10 (01/12/2026):** phần depth thêm vào box có lớn hơn ở cặp gần cùng độ sâu không: VRD "có", VRD-Trans "chưa rõ". **E11 (02/12/2026, DAV2):** C4 đứng được với DAV2: `dav2_box_grid9` − `box` "có" trên cả hai bộ (+0,0106 / +0,0105); DAV2 so với ZipDepth khi đã có box (chỉ báo): +0,0046 "có" / −0,0008 "bằng". Trước / sau với DAV2 (T3): VRD "có" +0,0060, VRD-Trans "chưa rõ" +0,0074 → chưa đủ bằng chứng rằng DAV2 giúp thứ tự trước / sau (cách viết duyệt 02/12/2026, xem mắt xích 3). **E15 (23/12/2026):** khi cả hai có phần chấm cặp phi tuyến, box hơn depth trên mọi thước đo (`depth_stats_mlp` − `box_mlp` −0,043 / −0,038 không chính vật, "có (âm)"), kể cả đoán quan hệ |
     | C5 | MMSG khác MMKG về cấu trúc, và xếp hạng trên toàn bộ thực thể lẫn việc tìm đúng ảnh | Bảng cấu trúc đồ thị; thước đo trong cùng ảnh và đoán quan hệ (E1) | Có bảng cấu trúc và E1 (1 seed, valid): chỉ 26 % (VRD) / 39 % (VRD-Trans) truy vấn có đáp án đứng trên mọi thực thể ảnh khác; MRR trong ảnh 0,45–0,50 so với MRR chính 0,26–0,36 |
     | C6 | Cách gộp RGB với depth không quan trọng; gate không hơn trọng số cố định | Ablation concat / mean / fixed / gate | Có (1 seed) |
 
@@ -1958,6 +1968,42 @@ Bảng dưới là các tiêu chí phải đạt trước khi đưa số baselin
       E13 3D ở probe**, viết "thông tin 3D ước lượng (intrinsics và hướng trọng lực) không thêm gì ngoài box 2D và độ sâu
       tương đối, ở mức probe"; không chạy KGC 7.2. Hai dòng `text+rgb` và `text+rgb+z9` trùng số của probe độ mịn (cùng
       seed, cùng cặp), nên hai lần probe so được với nhau.
+    - **E14. Vì sao depth không giúp MMKG** (thêm 19/12/2026 theo góp ý của thầy thứ hai, người dùng duyệt; thiết kế
+      `docs/superpowers/specs/2026-12-19-e14-e15-why-depth-design.md`, luật đọc ở mục 8 đặt trước khi chạy).
+      - **H1 (depth trùng thông tin với RGB), probe quan hệ trên laptop (3 seed, `experiment_results/e14/`):**
+        FB15k-237-IMG xếp ô (a): vector depth có thông tin quan hệ (depth − hằng +0,847) nhưng `text+rgb+depth` −
+        `text+rgb` −0,0039 "không thêm"; R² ridge RGB → depth 0,596 (RGB → text 0,200). MKG-Y chưa xếp được:
+        `text+rgb+depth` − `text+rgb` −0,047 "chưa rõ" (cả 3 seed âm, luật không có mức âm), R² 0,498; probe trên MKG-Y
+        nhiễu (16,7 nghìn cặp).
+      - **H2 (DINO sai miền), 17 số độ sâu của cả ảnh không qua DINO (`ent_img_dstat`):** FB15k-237-IMG
+        `text+rgb+dstat` − `text+rgb` −0,0001 "không thêm"; MKG-Y "chưa rõ" (−0,0075; từng seed −0,066 / −0,016 /
+        +0,059). Cổng 8.2 không qua ở cả hai bộ, không chạy KGC `img_dstat`: không có bằng chứng cho H2.
+      - **Ý 4 (chuẩn hoá):** trả lời từ code và số E13 có sẵn (spec mục 4, `tests/test_e14_normalisation.py`), không chạy
+        mới.
+      - **H3 (MMKG không có khung cảnh chung), KGC `crop_stats` = 9 số độ sâu tính trên từng box như một ảnh riêng
+        (tune + E3 3 seed trên Molab, đọc 22/12/2026):** `crop_stats` − `no_depth` −0,0011 / +0,0025 "bằng",
+        `depth_stats_only` − `crop_stats` +0,0093 / +0,0099 "có" (Spatial-VRD / VRD-Trans). Luật 8.3: **khung cảnh chung
+        là điều kiện cần**; thứ tự grid9 ≥ boxnorm ≥ ảnh cắt đúng. Củng cố C3.
+    - **E15. Vì sao phần chấm depth phi tuyến tăng mạnh trên scene graph (H4)** (cùng thiết kế, mục 7, 8.4 và 14).
+      - Biến thể `depth_stats_mlp` = `depth_stats_only` + w_r·φ([z_h, z_t, z_h − z_t]), w_r khởi tạo 0. E3 3 seed: 0,3381 /
+        0,4471, hơn `depth_stats_only` +0,0653 / +0,0843 "có" (luật 8.4). Mức tăng đều ở mọi nhóm quan hệ (E6).
+      - **Kiểm trên checkpoint (spec 14.2):** danh sách ứng viên có cả vật đã biết của truy vấn. Ở các ô tuyến tính vật đó
+        vượt đáp án trong ảnh ở 57–64 % truy vấn, ở `depth_stats_mlp` chỉ 9 % / 2 %: phần chấm cặp học "không phải chính
+        nó".
+      - **Đối chứng (spec 14.3–14.5, 14.8; đọc 23/12/2026):** ô `box_mlp` (cùng phần chấm cặp trên box gán tay, E3 3 seed:
+        0,3813 / 0,4853) và đánh giá lại 6 ô không có chính vật. Luật 14.5, đặt trước khi có số `box_mlp`:
+        (1) trong ảnh depth phi tuyến **không** giúp chọn đúng vật (+0,0043 "có" / −0,0004 "bằng");
+        (2) phần tăng nằm ở việc đẩy đáp án lên trên ứng viên ở ảnh khác (+0,063 / +0,080), phần việc chỉ có khi xếp
+        hạng trên toàn bộ thực thể;
+        (3) đoán quan hệ tăng thật (+0,045 / +0,074) nhưng **box mang nhiều hơn**;
+        (4) phần chấm cặp giúp box chọn đúng vật trong ảnh (+0,046 / +0,032): **phần lợi thuộc về dạng hàm chấm điểm,
+        không riêng depth**;
+        (5) **mô hình chính không đổi** (`depth_stats_only`).
+      - **Cách viết:** TransE cộng tuyến tính không có số hạng chấm độ hợp nhau của cặp đầu–đuôi; thêm số hạng đó thì hình
+        học nào của cặp cũng được lợi, box nhiều hơn depth. Câu "dạng tuyến tính làm phí depth" không viết vào bài.
+        `box_mlp` là dòng tham chiếu (box gán tay), như `box`. Phát hiện phụ: TransE trên scene graph để chính vật đang
+        hỏi vượt đáp án ở khoảng 60 % truy vấn trong ảnh; ảnh hưởng mọi ô gần như nhau nên không đảo các so sánh cũ.
+      - Còn: viết lại chuỗi phân tích theo spec 8.5 (chờ người dùng duyệt); đổi TransE sang RotatE / ComplEx để sau.
   - **Cắt bỏ:** MoMoK trên hai bộ VRD (khoảng 52 giờ mỗi lần); 2 × 2 và đối chứng box trên Spatial-VG; gate chỉ là
     ablation, không phải đóng góp; phần LLM và việc gộp MMKG với MMSG chỉ ở mục hướng phát triển; P5.4 (trọng số gate).
   - **Thứ tự:** E1 → E2 → chọn mô hình chính → E3 + E4 → (E5 đang làm) → E6 (xong 29/11) → E10 (xong 01/12) → E8 (xong 01/12) →

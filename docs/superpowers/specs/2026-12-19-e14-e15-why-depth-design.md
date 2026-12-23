@@ -510,3 +510,61 @@ cần hỏi (X). Luật mới được viết trước khi tính X cho bất k�
 
 Tune `box_mlp` khoảng 4–7 giờ cho hai bộ (như `depth_stats_mlp`), E3 3 seed khoảng 2–4 giờ, đánh giá lại 36 lần × 1–2 phút
 khoảng 1 giờ. Tổng khoảng 7–12 giờ Molab.
+
+### 14.8 Kết quả đối chứng `box_mlp` và đánh giá lại không có chính vật (23/12/2026)
+
+Molab, code `873c4ec`: tune `box_mlp` trên hai bộ VRD (8 và 10 cấu hình; chọn lr 1e-3 / dropout 0; Spatial-VRD 100 epoch,
+epoch tốt nhất 30; VRD-Trans 200 epoch, epoch tốt nhất 150), E3 3 seed, rồi 36 lần đánh giá lại của 14.4. Kiểm:
+- seed 42 lặp lại đúng MRR valid và epoch tốt nhất của lần tune (+0,0000) ở cả hai bộ;
+- bảng box của `box`, `box_grid9`, `box_mlp` khớp `table_sha256` trong `e3_cell.json` (bảng `box` có cùng sha256 `2fb0e2f1…`
+  ở hai bộ);
+- mọi lần đánh giá lại lặp đúng MRR test của E3 (không lần nào thoát mã 3).
+
+MRR test E3 của `box_mlp`: 0,3813 (Spatial-VRD), 0,4853 (VRD-Trans), cao nhất trong mọi ô của hai bộ. Số dưới đây đọc bằng
+`e15_summary.py --root <bản sao geometry-e15-noself>` (file `experiment_results/e15/e15_noself.md` và `.json`, không commit).
+
+**Bốn thước đo, trung bình 3 seed (không chính vật)**
+
+| Ô | VRD: N | VRD: I | VRD: R | VRD: X | Trans: N | Trans: I | Trans: R | Trans: X |
+|---|---|---|---|---|---|---|---|---|
+| `no_depth` | 0,2860 | 0,5473 | 0,5026 | 0,3358 | 0,3868 | 0,5879 | 0,4759 | 0,4612 |
+| `depth_stats_only` | 0,2955 | 0,5517 | 0,5055 | 0,3471 | 0,4001 | 0,5944 | 0,4584 | 0,4799 |
+| `box` | 0,3125 | 0,5732 | 0,5024 | 0,3642 | 0,4089 | 0,6103 | 0,4666 | 0,4870 |
+| `box_grid9` | 0,3174 | 0,5770 | 0,4912 | 0,3687 | 0,4247 | 0,6132 | 0,4416 | 0,5061 |
+| `depth_stats_mlp` | 0,3381 | 0,5561 | 0,5499 | 0,4097 | 0,4471 | 0,5939 | 0,5322 | 0,5601 |
+| `box_mlp` | 0,3813 | 0,6193 | 0,5772 | 0,4416 | 0,4853 | 0,6417 | 0,5631 | 0,5852 |
+
+**Ba cặp, Δ MRR trung bình 3 seed và phán quyết (Spatial-VRD / VRD-Trans)**
+
+| Cặp | N | I | R | X |
+|---|---|---|---|---|
+| A `depth_stats_mlp` − `depth_stats_only` | +0,0427 có / +0,0470 có | +0,0043 có / −0,0004 bằng | +0,0445 có / +0,0738 có | +0,0626 có / +0,0802 có |
+| B `box_mlp` − `box` | +0,0688 có / +0,0764 có | +0,0461 có / +0,0315 có | +0,0747 có / +0,0965 có | +0,0774 có / +0,0982 có |
+| C `depth_stats_mlp` − `box_mlp` | −0,0432 / −0,0382 có (âm) | −0,0632 / −0,0478 có (âm) | −0,0273 / −0,0310 có (âm) | −0,0319 / −0,0251 có (âm) |
+| `box_grid9` − `box` (chỉ báo) | +0,0048 có / +0,0158 có | +0,0038 có / +0,0030 bằng | −0,0113 / −0,0249 có (âm) | +0,0045 chưa rõ / +0,0191 có |
+
+Ở mọi ô "có" và "có (âm)" của ba cặp A, B, C, cả ba seed cùng dấu và khoảng tin cậy của từng seed không chứa 0.
+
+**Đọc theo luật 14.5**
+1. **Chọn đúng vật trong ảnh: không.** A trên I "có" ở Spatial-VRD (+0,0043, sát ngưỡng) nhưng "bằng" ở VRD-Trans.
+2. **Lối tắt cùng ảnh: có.** A trên X "có" ở cả hai bộ (+0,063 / +0,080): phần chấm cặp đẩy đáp án lên trên các ứng viên ở ảnh
+   khác. Phần việc này chỉ có khi xếp hạng trên toàn bộ thực thể; khi đã biết câu hỏi thuộc ảnh nào thì nó không còn. B cũng
+   "có" trên X ở cả hai bộ, nên mẫu này không riêng của depth.
+3. **Loại quan hệ: box mang nhiều hơn.** A trên R "có" ở cả hai bộ, C trên R "có (âm)" ở cả hai bộ. Ở VRD-Trans, Δ từng seed của
+   C trên R dao động (−0,046 / −0,034 / −0,012), dù cả ba khoảng tin cậy đều không chứa 0.
+4. **Của depth hay của dạng chấm: của dạng chấm.** B trên I "có" ở cả hai bộ: phần chấm cặp giúp box chọn đúng vật trong ảnh,
+   điều nó không làm được với depth.
+5. **Mô hình chính không đổi** (A trên I không "có" ở VRD-Trans). Nhánh 3 được báo như một kết quả phân tích về đoán quan hệ.
+6. Chỉ báo: `known_beats_truth` của `box_mlp` 0,058 / 0,013, tức phần chấm cặp trên box cũng học quy tắc "không phải chính nó".
+   Khi bỏ chính vật, `box_grid9` − `box` vẫn dương trên N và âm trên R, như C4 ở E3.
+
+**Cách viết vào bài.** Cú tăng lớn của 8.4 không phải bằng chứng rằng depth mang thông tin mà dạng tuyến tính bỏ phí. TransE cộng
+tuyến tính không có số hạng nào chấm độ hợp nhau của cặp đầu–đuôi. Thêm số hạng đó thì cả depth lẫn box đều tăng mạnh, box tăng
+nhiều hơn, và chỉ box được lợi trong ảnh. Với depth, phần tăng gồm: (1) quy tắc "không phải chính nó" (14.2); (2) phần tăng trên
+ứng viên ở ảnh khác (X); (3) phần tăng ở đoán quan hệ (+0,045 / +0,074). Chỉ phần (3) có thể là thông tin depth thật, và box
+mang nhiều hơn ở cả phần này. Câu "dạng tuyến tính làm phí depth" của 8.4 được thay bằng đoạn này. `box_mlp` dùng box gán tay
+nên là dòng tham chiếu (oracle), như `box`; không đưa box vào mô hình chính. Chuỗi phân tích viết lại theo 8.5 chờ người dùng
+duyệt.
+
+Lưu ý công cụ: `e15_summary.py` với thư mục gốc sai (không có thư mục con của bộ dữ liệu) in bảng rỗng và luật "incomplete",
+không báo lỗi. Lần đọc này dùng đúng thư mục gốc.
