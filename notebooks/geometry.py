@@ -855,9 +855,10 @@ def _(
     snapshot_download,
     sys,
 ):
-    def tune_depth_stats_arm(exp, arm, table_spec, tag, status, token, variant="depth_stats_only", extra=()):
+    def tune_depth_stats_arm(exp, arm, table_spec, tag, status, token, variant="depth_stats_only", extra=(), grid=None):
         """Tune one variant fed one table (E2, E2b: depth_stats_only + --depth-stats; E11: also fixed + --depth-emb
-        through `extra`) like P2.10: the base grid, then up to 6 rounds of the edge / convergence rules of
+        through `extra`) like P2.10: the base grid (or `grid`, E16: e3_cells.E16_GRID), then up to 6 rounds of the
+        edge / convergence rules (limits of the P2.10 base grid) of
         scripts/tune_summary.py recomputed from every finished point; points already on HF are skipped. Results:
         <exp>/<DATASET>/<arm>/<variant>/<config>/. tag = options_tag() of scripts/train.py for these arguments (it
         names the files). status[f"{arm} {config}"] gets each point's state."""
@@ -887,8 +888,9 @@ def _(
             push_results(out, sub, token)
 
         done = remote_files(prefix, token)
-        for lr in _ts.BASE_GRID["lr"]:
-            for do in _ts.BASE_GRID["dropout"]:
+        _grid = grid or _ts.BASE_GRID
+        for lr in _grid["lr"]:
+            for do in _grid["dropout"]:
                 run_point(lr, do, done)
         for rnd in range(1, 7):
             hf = os.path.join(WORK_DIR, "hf_results")
@@ -1074,8 +1076,45 @@ def _(DATASET, DATA_DIR, DATA_REVISION, REPO_ROOT, RESULTS_REPO, WORK_DIR, os, s
             raise RuntimeError(f"sha256 của bảng không khớp bản dựng ở máy: `{_sha}`")
         return (_table if _key is None else f"{_table}:{_key}"), _sha
 
-    return (E11_SHA256, E13_SHA256, E14_SHA256, E2B_SHA256, build_box_dav2_table, build_box_table,
-            fetch_boxnorm_table, fetch_e11_table, fetch_e13_table, fetch_e14_table)
+    # E16 (thiết kế 23/12/2026 mục 5): ba bảng 17 số của đồ thị tri thức, dựng ở máy (scripts/e16_tables.py), tải từ
+    # geometry-e16/<dataset>/, kiểm sha256: số depth cả ảnh của E14, PCA-17 của vector depth, số ngẫu nhiên.
+    E16_SHA256 = {
+        "geometry-e16/FB15k-237-IMG/ent_img_dstat.pt": "39668723e5c07cfd83760eeb6f4dce8829e38f66740dea5ded1e53e5ffe1c5ad",
+        "geometry-e16/FB15k-237-IMG/dpca17.pt": "bd7d66698041c74f35289202bcbc41b35ccecb00ebe0ccbdf61121235715e6fa",
+        "geometry-e16/FB15k-237-IMG/rand17.pt": "7b9cf5d734093a9aaf6cfe08834a3c321a574df0950226b5b5269b6827d76bc0",
+        "geometry-e16/MKG-Y/ent_img_dstat.pt": "00718b9c4c9c68db19964439d6f79e2c0efd969631ffa6e4aa21bffc63803f37",
+        "geometry-e16/MKG-Y/dpca17.pt": "1e3756db9e8851ddfdd28f62030d953bf5f9d5816f061d8e8c80f4cbeeec4071",
+        "geometry-e16/MKG-Y/rand17.pt": "b7f50f1f52ae378d93743f300029d609e7897927dc732bfc7c1417cfcf005c7d",
+    }
+
+    def fetch_e16_table(cell, token):
+        """(spec path, sha256) of the E16 table of a cell (e3_cells.e16_table_path, a plain tensor); RuntimeError
+        otherwise."""
+        import hashlib as _hashlib
+
+        sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+        import e3_cells as _e3c
+
+        if DATASET not in _e3c.E16_CELLS or cell not in _e3c.E16_TABLE:
+            raise RuntimeError(f"ô E16 `{cell}` chỉ có cho FB15k-237-IMG và MKG-Y.")
+        _repo_path = _e3c.e16_table_path(DATASET, cell)
+        _dir = os.path.join(WORK_DIR, "e16_tables")
+        snapshot_download(RESULTS_REPO, repo_type="dataset", token=token, local_dir=_dir, allow_patterns=[_repo_path])
+        _table = os.path.join(_dir, *_repo_path.split("/"))
+        if not os.path.exists(_table):
+            raise RuntimeError(f"chưa có `{_repo_path}` trên repo kết quả.")
+        _h = _hashlib.sha256()
+        with open(_table, "rb") as _f:
+            for _blk in iter(lambda: _f.read(1 << 24), b""):
+                _h.update(_blk)
+        _sha = _h.hexdigest()
+        print(f"{_table}: sha256 {_sha}", flush=True)
+        if _sha != E16_SHA256[_repo_path]:
+            raise RuntimeError(f"sha256 của bảng không khớp bản dựng ở máy: `{_sha}`")
+        return _table, _sha
+
+    return (E11_SHA256, E13_SHA256, E14_SHA256, E16_SHA256, E2B_SHA256, build_box_dav2_table, build_box_table,
+            fetch_boxnorm_table, fetch_e11_table, fetch_e13_table, fetch_e14_table, fetch_e16_table)
 
 
 @app.cell
@@ -1450,6 +1489,63 @@ def _(
 
 
 @app.cell
+def _(DATASET, mo):
+    # E16 (RESEARCH_PLAN P6.0, thiết kế 23/12/2026, người dùng duyệt): C2 có còn đúng khi bộ chấm điểm có phần chấm cặp
+    # phi tuyến. Ba ô cùng biến thể `depth_stats_mlp`, chỉ khác bảng 17 số; tune trên lưới rút gọn rồi chạy E3.
+    e16_btn = mo.ui.run_button(label="▶ Chạy tune E16")
+    _arms = {"FB15k-237-IMG": ["rand_mlp", "dpca_mlp", "dstat_mlp"],
+             "MKG-Y": ["rand_mlp", "dpca_mlp", "dstat_mlp"]}.get(DATASET, [])
+    e16_arms_ui = mo.ui.multiselect(options=_arms, value=_arms, label="Ô")
+    mo.vstack([
+        mo.md(f"### E16 `{DATASET}`: depth có giúp đồ thị tri thức khi có phần chấm cặp phi tuyến không\n\n"
+              "Cả ba ô là `depth_stats_mlp` (như E15) với 17 số mỗi thực thể, chỉ khác nguồn của 17 số: `dstat_mlp` = "
+              "số độ sâu của cả ảnh (E14), `dpca_mlp` = vector depth nén PCA còn 17 chiều, `rand_mlp` = 17 số ngẫu nhiên "
+              "cố định (ô đối chứng). Bảng dựng ở máy, tải từ `geometry-e16/<dataset>/` và kiểm sha256. Tune trên "
+              "**lưới rút gọn** lr {3e-4, 1e-3} × dropout {0, 0,1}, rồi luật biên / hội tụ như P2.10, seed 42, "
+              "**chỉ valid**. Kết quả: `geometry-e16/<dataset>/<ô>/depth_stats_mlp/<cấu hình>/`. Sau đó chạy ba ô ở "
+              "phần E3. Chỉ có cho FB15k-237-IMG và MKG-Y."),
+        e16_arms_ui,
+        e16_btn,
+    ])
+    return e16_arms_ui, e16_btn
+
+
+@app.cell
+def _(
+    DATA_DIR,
+    REPO_ROOT,
+    e16_arms_ui,
+    e16_btn,
+    fetch_e16_table,
+    hf_token_ui,
+    mo,
+    os,
+    sys,
+    tune_depth_stats_arm,
+):
+    mo.stop(not e16_btn.value, mo.md("⏸ Bấm **▶ Chạy tune E16** để bắt đầu."))
+    _token = hf_token_ui.value.strip()
+    mo.stop(not _token, mo.md("⚠ Chưa nhập HF token ở ô phía trên."))
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import e3_cells as _e3c
+
+    e16_status = {}
+    for _arm in e16_arms_ui.value:
+        try:
+            _spec, _ = fetch_e16_table(_arm, _token)
+        except RuntimeError as _e:
+            e16_status[_arm] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
+            continue
+        _variant = _e3c.cell_variant(_arm)
+        _args = ["--data", DATA_DIR, "--variant", _variant, "--depth-stats", _spec]
+        tune_depth_stats_arm("geometry-e16", _arm, _spec, _e3c.predicted_options_tag(_args), e16_status, _token,
+                             variant=_variant, grid=_e3c.E16_GRID)
+    mo.md("### E16 tune\n\n" + ("\n".join(f"- `{_k}`: {_s}" for _k, _s in e16_status.items())
+                                 or "Không còn điểm nào cần chạy."))
+    return (e16_status,)
+
+
+@app.cell
 def _(DATASET, MODEL, REPO_ROOT, mo, os, sys):
     # E3 (RESEARCH_PLAN P6.0; docs/superpowers/specs/2026-11-27-e3-official-runs-design.md): chạy chính thức trên test.
     sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
@@ -1464,7 +1560,7 @@ def _(DATASET, MODEL, REPO_ROOT, mo, os, sys):
         mo.md(f"### E3 `{DATASET}`, mô hình **{'Feature-TransE' if MODEL == 'feature_transe' else 'GeometryMMKG'}**: "
               "chạy chính thức trên test\n\n"
               + ("Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `geometry-tune/`, `geometry-e2/`, "
-                 "`geometry-e2b/` hoặc thư mục `geometry-e11/` … `geometry-e15/` của ô)" if MODEL == "geometry" else
+                 "`geometry-e2b/` hoặc thư mục `geometry-e11/` … `geometry-e16/` của ô)" if MODEL == "geometry" else
                  "Mỗi ô dùng cấu hình chọn khi tune (`tune_summary.choose` trên `feature-transe-tune/`)")
               + ", đúng ngân sách epoch của lần được chọn. Seed 42 chạy trước với `--expect-valid`: "
               "nếu epoch tốt nhất khác lần tune hoặc MRR valid lệch quá 0,0005 thì **không** đánh giá test, ô đó "
@@ -1496,6 +1592,7 @@ def _(
     fetch_e11_table,
     fetch_e13_table,
     fetch_e14_table,
+    fetch_e16_table,
     hf_token_ui,
     json,
     mo,
@@ -1520,7 +1617,8 @@ def _(
     if MODEL == "geometry":   # E2 / E2b folders only feed the GeometryMMKG box cells
         _patterns += [f"geometry-e2/{DATASET}/*/*/*/metrics_*.json", f"geometry-e2b/{DATASET}/*/*/*/metrics_*.json",
                       f"geometry-e11/{DATASET}/*/*/*/metrics_*.json", f"geometry-e13/{DATASET}/*/*/*/metrics_*.json",
-                      f"geometry-e14/{DATASET}/*/*/*/metrics_*.json", f"geometry-e15/{DATASET}/*/*/*/metrics_*.json"]
+                      f"geometry-e14/{DATASET}/*/*/*/metrics_*.json", f"geometry-e15/{DATASET}/*/*/*/metrics_*.json",
+                      f"geometry-e16/{DATASET}/*/*/*/metrics_*.json"]
     _patterns += [f"{_e3_dir}/{DATASET}/*/{e3c.RECORD}", f"{_e3_dir}/{DATASET}/*/metrics_*.json"]
     snapshot_download(RESULTS_REPO, repo_type="dataset", token=_token, local_dir=_hf, allow_patterns=_patterns)
     e3_status = {}
@@ -1563,6 +1661,8 @@ def _(
                 _box = _box or build_box_table()
                 _key = e3c.E15_BOX_KEY[_cell]
                 _spec, _sha = f"{_box}:{_key}", e3c.table_digest(_box, (_key,))
+            elif e3c.is_e16(_cell):
+                _spec, _sha = fetch_e16_table(_cell, _token)
         except RuntimeError as _e:
             e3_status[_cell] = f"bảng không qua kiểm tra, bỏ qua: {_e}"
             continue

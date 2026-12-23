@@ -57,6 +57,8 @@ Bộ dữ liệu: FB15k-237-IMG (3 seed, như E3) và MKG-Y (1 seed, như E3). �
 - `ent_img_dstat.pt`: bảng của E14 (sha256 FB `39668723…`), chưa lên HF; tải lên cùng hai bảng mới.
 - Mỗi bảng kèm JSON (code commit, sha256, nguồn, phương sai PCA). Lên HF `geometry-e16/<bộ>/` trước khi chạy; notebook kiểm
   sha256 trước khi train.
+- Dựng ở máy 23/12/2026: PCA-17 giữ 0,588 phương sai trên FB15k-237-IMG (14.257 thực thể train có ảnh) và 0,521 trên MKG-Y
+  (13.885). sha256 ghi trong `e16_tables.json` và trong `E16_SHA256` của notebook.
 
 ## 6. Luật đọc (đặt trước khi chạy)
 
@@ -73,7 +75,11 @@ chính, trên cả hai bộ:
 4. **Chỉ báo:** `rand_mlp` − `no_depth` (phần lợi của riêng số hạng cặp trên MMKG), `dstat_mlp` − `no_depth`, `dpca_mlp` −
    `fixed`, |pair| trung bình trong log, phần phương sai PCA giữ lại.
 
-## 7. Code (test viết trước)
+Cách code đọc ba luật (`e3_summary.read_e16`, ghi rõ 23/12/2026 trước khi chạy): luật 1 cần cả bốn phán quyết (P1, P2 × hai
+bộ) là "bằng" hoặc "có (âm)"; luật 2 cần **cùng một cặp** "có" ở cả hai bộ; mọi trường hợp khác (một "có" ở một bộ, P1 "có"
+ở bộ này còn P2 "có" ở bộ kia, hoặc có "chưa rõ") là luật 3.
+
+## 7. Code (test viết trước; xong 23/12/2026, `tests/test_e16.py`)
 
 - `scripts/e16_tables.py` + test: số ngẫu nhiên lặp lại theo seed; PCA khớp `torch.pca_lowrank` / SVD trên dữ liệu nhỏ; số
   hàng đúng n; thực thể không ảnh không ảnh hưởng PCA.

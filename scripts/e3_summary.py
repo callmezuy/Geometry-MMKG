@@ -43,7 +43,12 @@ DEPTH_STATS_PAIRS = (("depth_stats_only", "no_depth"), ("fixed", "depth_map_only
 VECTOR_PAIRS = (("depth_map_only", "no_depth"), ("fixed", "depth_stats_only"))
 PAIRS = {
     "mmkg": [("fixed", "no_depth", "C2"),
-             ("fixed_dav2", "no_depth", "E11: C2 with the DAV2 depth vector")],
+             ("fixed_dav2", "no_depth", "E11: C2 with the DAV2 depth vector"),
+             ("dstat_mlp", "rand_mlp", "E16 P1: whole-image depth numbers vs random numbers, same pair term"),
+             ("dpca_mlp", "rand_mlp", "E16 P2: depth vector (PCA-17) vs random numbers, same pair term"),
+             ("rand_mlp", "no_depth", "E16: the pair term alone (reported only)"),
+             ("dstat_mlp", "no_depth", "E16: depth numbers with the pair term vs nothing (reported only)"),
+             ("dpca_mlp", "fixed", "E16: depth vector through the pair term vs through the fusion (reported only)")],
     "vrd": [("depth_stats_only", "no_depth", "depth (main model)"),
             ("fixed", "depth_map_only", "C3: depth statistics, with the depth vector"),
             ("depth_map_only", "no_depth", "C3: depth vector, without depth statistics"),
@@ -300,6 +305,29 @@ def read_e15_linear(v):
         return "linear form not the bottleneck", ("the linear form is not the bottleneck; the 9 numbers carry little "
                                                   f"relation information (as the MLP probe) ({detail})")
     return "inconsistent", f"not consistent, per set: {detail}"
+
+
+E16_SETS = ("FB15k-237-IMG", "MKG-Y")
+E16_P1 = ("dstat_mlp", "rand_mlp")
+E16_P2 = ("dpca_mlp", "rand_mlp")
+E16_HOLD = ("equal", "yes (negative)")
+
+
+def read_e16(v):
+    """{knowledge graph: {pair: verdict}} for E16_P1 and E16_P2 -> (status, text), E16 spec section 6 (does depth add
+    to the knowledge graphs once the scorer has a non-linear pair term?). Rule 1: every verdict "equal" or "yes
+    (negative)"; rule 2: one pair "yes" on both sets; anything else (a "yes" on one set only, or "unclear") is rule 3."""
+    miss = [d for d in E16_SETS if d not in v or any(p not in v[d] for p in (E16_P1, E16_P2))]
+    if miss:
+        return "incomplete", f"E16 needs dstat_mlp - rand_mlp and dpca_mlp - rand_mlp on {', '.join(miss)}"
+    detail = ", ".join(f"{d}: dstat_mlp - rand_mlp {v[d][E16_P1]}, dpca_mlp - rand_mlp {v[d][E16_P2]}" for d in E16_SETS)
+    if all(v[d][p] in E16_HOLD for d in E16_SETS for p in (E16_P1, E16_P2)):
+        return "C2 holds with the pair scorer", ("depth does not help the knowledge graphs even when the scorer has a "
+                                                 f"non-linear pair term ({detail})")
+    if any(all(v[d][p] == "yes" for d in E16_SETS) for p in (E16_P1, E16_P2)):
+        return "C2 rewrite", ("depth helps the knowledge graphs with the pair term: C2 narrows to the linear scorer and "
+                              f"link 2 of the analysis chain changes ({detail})")
+    return "inconsistent", f"E16 not consistent: C2 kept, reported with this result ({detail})"
 
 
 def read_e11_c2(verdict):
@@ -560,6 +588,9 @@ def _claims(data, datasets, kinds, model="geometry"):
                                          for d in VRD_SETS}))
         if any(have(d, *E15_PAIR) for d in VRD_SETS):
             lines.append(read_e15_linear({d: verdict_of(d, *E15_PAIR) for d in VRD_SETS if have(d, *E15_PAIR)}))
+    if any(have(d, *E16_P1) or have(d, *E16_P2) for d in E16_SETS):
+        lines.append(read_e16({d: {p: verdict_of(d, *p) for p in (E16_P1, E16_P2) if have(d, *p)}
+                               for d in E16_SETS}))
     if have("FB15k-237-IMG", "fixed_dav2", "no_depth"):
         lines.append(read_e11_c2(verdict_of("FB15k-237-IMG", "fixed_dav2", "no_depth")))
     if not lines:

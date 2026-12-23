@@ -81,10 +81,22 @@ E15_CELLS = {
 }
 E15_VARIANT = {"depth_stats_mlp": "depth_stats_mlp", "box_mlp": "depth_stats_mlp"}
 E15_BOX_KEY = {"box_mlp": "box"}
+# E16 (docs/superpowers/specs/2026-12-23-e16-c2-pair-scorer-design.md, approved 23/12/2026): C2 with the pair
+# scorer. depth_stats_mlp fed one of three 17-number tables (scripts/e16_tables.py, on HF geometry-e16/<dataset>/):
+# the E14 whole-image depth numbers, the PCA-17 of the depth vector, or random numbers (the control); tuned in
+# geometry-e16/<dataset>/<cell>/ on the reduced grid E16_GRID (the edge rule of tune_summary unchanged).
+E16_CELLS = {
+    "FB15k-237-IMG": ("dstat_mlp", "dpca_mlp", "rand_mlp"),
+    "MKG-Y": ("dstat_mlp", "dpca_mlp", "rand_mlp"),
+}
+E16_VARIANT = {"dstat_mlp": "depth_stats_mlp", "dpca_mlp": "depth_stats_mlp", "rand_mlp": "depth_stats_mlp"}
+E16_TABLE = {"dstat_mlp": "ent_img_dstat.pt", "dpca_mlp": "dpca17.pt", "rand_mlp": "rand17.pt"}
+E16_GRID = {"lr": [3e-4, 1e-3], "dropout": [0.0, 0.1]}
 CELLS = {
-    "FB15k-237-IMG": MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"] + E12_CELLS["FB15k-237-IMG"],
+    "FB15k-237-IMG": (MMKG_CELLS + E7_CELLS["FB15k-237-IMG"] + E11_CELLS["FB15k-237-IMG"] + E12_CELLS["FB15k-237-IMG"]
+                      + E16_CELLS["FB15k-237-IMG"]),
     "FB15K-237-ind": MMKG_CELLS,
-    "MKG-Y": MMKG_CELLS + E12_CELLS["MKG-Y"],
+    "MKG-Y": MMKG_CELLS + E12_CELLS["MKG-Y"] + E16_CELLS["MKG-Y"],
     "Spatial-VRD": (VRD_CELLS + E7_CELLS["Spatial-VRD"] + E11_CELLS["Spatial-VRD"] + E12_CELLS["Spatial-VRD"]
                     + E13_CELLS["Spatial-VRD"] + E14_CELLS["Spatial-VRD"] + E15_CELLS["Spatial-VRD"]),
     "Spatial-VRD-Trans": (VRD_CELLS + E11_CELLS["Spatial-VRD-Trans"] + E13_CELLS["Spatial-VRD-Trans"]
@@ -138,6 +150,8 @@ def cell_variant(cell):
         return E14_VARIANT[cell]
     if cell in E15_VARIANT:
         return E15_VARIANT[cell]
+    if cell in E16_VARIANT:
+        return E16_VARIANT[cell]
     return TABLE_VARIANT if cell in BOX_CELLS or cell == BOXNORM_CELL else cell
 
 
@@ -157,6 +171,15 @@ def is_e15(cell):
     return cell in E15_VARIANT
 
 
+def is_e16(cell):
+    return cell in E16_VARIANT
+
+
+def e16_table_path(dataset, cell):
+    """Repo path of the E16 table of a cell on the results repo."""
+    return f"geometry-e16/{dataset}/{E16_TABLE[cell]}"
+
+
 def source_dir(dataset, cell, model="geometry"):
     """Repo-relative folder that tune_summary.load_runs reads for this cell (<root>/<variant>/<config>/metrics)."""
     if model == "feature_transe":
@@ -174,6 +197,8 @@ def source_dir(dataset, cell, model="geometry"):
         return f"geometry-e14/{dataset}/{cell}"
     if is_e15(cell):
         return f"geometry-e15/{dataset}/{cell}"
+    if is_e16(cell):
+        return f"geometry-e16/{dataset}/{cell}"
     return f"geometry-tune/{dataset}"
 
 
