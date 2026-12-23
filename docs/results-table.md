@@ -1,11 +1,11 @@
 # Kết quả test: bảng so sánh
 
-Sinh bằng `scripts/results_table.py` lúc 20/12/2026 18:57 (giờ máy) từ file rank test trên HF `callmezuy/geometry-mmkg-results`; chạy lại script khi có kết quả mới. Không chép số nào bằng tay.
+Sinh bằng `scripts/results_table.py` lúc 23/12/2026 17:47 (giờ máy) từ file rank test trên HF `callmezuy/geometry-mmkg-results`; chạy lại script khi có kết quả mới. Không chép số nào bằng tay.
 
 - Giao thức: link prediction có lọc (filtered), xếp hạng cả head lẫn tail trên toàn bộ thực thể, không ràng buộc type, luật nửa hạng khi bằng điểm (GeometryMMKG FB15k-237-IMG / MKG-Y: file `_tiehalf`). Checkpoint chọn theo MRR valid, test chạy một lần. Baseline dùng cấu hình đã tune theo cùng ngân sách (P4.0), trừ ô có †.
 - MRR và Hits@k nhân 100; MR giữ nguyên. Số là trung bình ± độ lệch chuẩn (mẫu) qua n seed; seed dự kiến: FB15k-237-IMG, Spatial-VRD-Trans, FB15K-237-ind, Spatial-VRD 3 seed (42, 43, 44); MKG-Y 1 seed (42).
 - **Đậm** = tốt nhất cột trong bộ dữ liệu đó (MR: thấp nhất). `*` = chưa đủ seed; `†` = xem ghi chú; `–` = chưa có hoặc không chạy (lý do trong ghi chú).
-- +D(mean): ô ảnh nhận trung bình đặc trưng RGB và depth; +Dstat: thêm vector thống kê depth; Box: hình học khung bao; Grid9: thống kê depth lưới 3×3 trong khung (RESEARCH_PLAN mục 3.2, E2b, E13).
+- +D(mean): ô ảnh nhận trung bình đặc trưng RGB và depth. +D: thêm vector depth (DINOv2 trên bản đồ depth). +Dstat: thêm 9 số độ sâu (lưới 3×3 trong khung bao). +Box: thêm 9 số hình học khung bao 2D, không có depth trừ khi ghi +Dstat (RESEARCH_PLAN mục 3.2, E2).
 
 ## Transductive
 
@@ -19,11 +19,11 @@ Sinh bằng `scripts/results_table.py` lúc 20/12/2026 18:57 (giờ máy) từ f
 | SNAG+D(mean) | 3 | 33.05 ± 0.08 | 156.9 ± 0.8 | 23.45 ± 0.10 | 36.71 ± 0.06 | 52.19 ± 0.14 |
 | MoMoK | 3 | **35.92 ± 0.09** | 168.6 ± 3.3 | **26.51 ± 0.08** | **39.51 ± 0.09** | **54.92 ± 0.04** |
 | MoMoK+D(mean) | 3 | 35.67 ± 0.18 | 172.2 ± 2.7 | 26.29 ± 0.14 | 39.23 ± 0.25 | 54.51 ± 0.32 |
-| MKGformer | – | – | – | – | – | – |
+| MKGformer | 1† | 33.81 | 257.0 | 25.47 | 36.86 | 50.27 |
 | Feature-TransE | 3 | 31.00 ± 0.11 | 155.3 ± 1.1 | 22.59 ± 0.21 | 33.41 ± 0.14 | 48.19 ± 0.19 |
 | Feature-TransE+D | 3 | 31.11 ± 0.16 | 163.9 ± 1.9 | 22.99 ± 0.15 | 33.44 ± 0.13 | 47.48 ± 0.27 |
 | GeometryMMKG w/o Depth | 3 | 32.50 ± 0.04 | 147.7 ± 0.7 | 23.74 ± 0.13 | 35.36 ± 0.10 | 50.25 ± 0.03 |
-| GeometryMMKG (depth map) | 3 | 32.61 ± 0.17 | **147.5 ± 1.2** | 23.78 ± 0.24 | 35.59 ± 0.13 | 50.49 ± 0.15 |
+| GeometryMMKG+D | 3 | 32.61 ± 0.17 | **147.5 ± 1.2** | 23.78 ± 0.24 | 35.59 ± 0.13 | 50.49 ± 0.15 |
 
 ### MKG-Y
 
@@ -39,7 +39,7 @@ Sinh bằng `scripts/results_table.py` lúc 20/12/2026 18:57 (giờ máy) từ f
 | Feature-TransE | 1 | 35.93 | 594.2 | 31.54 | 37.42 | 43.58 |
 | Feature-TransE+D | 1 | 35.30 | 663.6 | 31.26 | 37.14 | 42.06 |
 | GeometryMMKG w/o Depth | 1 | 39.80 | **328.6** | 34.45 | 41.08 | 50.02 |
-| GeometryMMKG (depth map) | 1 | 39.52 | 361.5 | 33.83 | 41.63 | **50.04** |
+| GeometryMMKG+D | 1 | 39.52 | 361.5 | 33.83 | 41.63 | **50.04** |
 
 ### Spatial-VRD-Trans
 
@@ -54,22 +54,22 @@ Sinh bằng `scripts/results_table.py` lúc 20/12/2026 18:57 (giờ máy) từ f
 | MoMoK+D(mean) | 3 | 38.27 ± 0.90 | 13088.8 ± 563.6 | 31.09 ± 0.59 | 43.06 ± 1.02 | 51.50 ± 1.69 |
 | MKGformer | – | – | – | – | – | – |
 | Feature-TransE | 3 | 37.97 ± 0.15 | 419.8 ± 8.8 | 27.65 ± 0.18 | 43.07 ± 0.17 | 57.86 ± 0.10 |
-| Feature-TransE+D | 3 | 38.97 ± 0.43 | 508.2 ± 31.0 | 28.87 ± 0.40 | 44.10 ± 0.54 | 58.23 ± 0.44 |
+| Feature-TransE+D+Dstat | 3 | 38.97 ± 0.43 | 508.2 ± 31.0 | 28.87 ± 0.40 | 44.10 ± 0.54 | 58.23 ± 0.44 |
 | Feature-TransE+Dstat | 3 | 38.23 ± 0.31 | **350.1 ± 2.0** | 27.77 ± 0.31 | 43.36 ± 0.36 | 58.50 ± 0.35 |
 | GeometryMMKG w/o Depth | 3 | 35.04 ± 0.05 | 590.7 ± 4.6 | 23.30 ± 0.08 | 41.28 ± 0.09 | 57.55 ± 0.19 |
-| GeometryMMKG (depth map) | 3† | 36.35 ± 0.09 | 553.4 ± 0.3 | 24.44 ± 0.12 | 42.80 ± 0.07 | 59.26 ± 0.02 |
+| GeometryMMKG+D+Dstat | 3† | 36.35 ± 0.09 | 553.4 ± 0.3 | 24.44 ± 0.12 | 42.80 ± 0.07 | 59.26 ± 0.02 |
 | GeometryMMKG+Dstat | 3† | 36.27 ± 0.10 | 569.1 ± 9.7 | 24.29 ± 0.08 | 42.75 ± 0.20 | 59.30 ± 0.20 |
-| GeometryMMKG+Dstat+Box | 3 | 37.87 ± 0.14 | 532.1 ± 10.2 | 26.19 ± 0.23 | 44.21 ± 0.05 | 60.27 ± 0.13 |
-| GeometryMMKG+Box+Grid9 | 3 | 39.00 ± 0.04 | 522.3 ± 9.8 | 26.95 ± 0.01 | 45.67 ± 0.10 | 62.02 ± 0.06 |
+| GeometryMMKG+Box | 3 | 37.87 ± 0.14 | 532.1 ± 10.2 | 26.19 ± 0.23 | 44.21 ± 0.05 | 60.27 ± 0.13 |
+| GeometryMMKG+Box+Dstat | 3 | 39.00 ± 0.04 | 522.3 ± 9.8 | 26.95 ± 0.01 | 45.67 ± 0.10 | 62.02 ± 0.06 |
 
 Ghi chú:
 
-- **MKGformer, FB15k-237-IMG:** chưa chạy: chưa có notebook (cần transformers 4.x + Lightning 1.x); bản giới hạn, seed 42, config gốc.
+- † **MKGformer, FB15k-237-IMG:** config gốc, 1 seed (bản giới hạn 19/12/2026), không tune; tái lập được số của paper (arXiv v5: H@1 25.6, H@3 36.7, H@10 50.4, MR 221); valid tăng tới epoch cuối (12 / 12, ngân sách của tác giả).
 - **MKGformer, MKG-Y:** không chạy: bản giới hạn (19/12/2026) chỉ chạy FB15k-237-IMG, seed 42.
 - † **SNAG, Spatial-VRD-Trans:** config gốc, không tune (luật ngân sách epoch không cho B; quyết 13/12/2026).
 - † **SNAG+D(mean), Spatial-VRD-Trans:** config gốc, không tune; epoch tốt nhất trong 10% cuối của trần 8000 (chưa hội tụ).
 - **MKGformer, Spatial-VRD-Trans:** không chạy: bản giới hạn (19/12/2026) chỉ chạy FB15k-237-IMG, seed 42.
-- † **GeometryMMKG (depth map), Spatial-VRD-Trans:** cận dưới: epoch tốt nhất 200 / 200.
+- † **GeometryMMKG+D+Dstat, Spatial-VRD-Trans:** cận dưới: epoch tốt nhất 200 / 200.
 - † **GeometryMMKG+Dstat, Spatial-VRD-Trans:** cận dưới: epoch tốt nhất 200 / 200.
 
 ## Inductive
@@ -84,7 +84,7 @@ Ghi chú:
 | Feature-TransE | 3 | 19.80 ± 0.18 | 294.4 ± 20.9 | 13.47 ± 0.12 | 20.77 ± 0.26 | 32.17 ± 0.33 |
 | Feature-TransE+D | 3 | 18.98 ± 0.17 | 382.2 ± 41.0 | 12.83 ± 0.15 | 19.91 ± 0.25 | 30.96 ± 0.31 |
 | GeometryMMKG w/o Depth | 3 | 23.73 ± 0.08 | 212.0 ± 0.6 | 16.01 ± 0.04 | 25.32 ± 0.13 | 39.47 ± 0.17 |
-| GeometryMMKG (depth map) | 3 | 23.76 ± 0.07 | 216.7 ± 1.1 | 16.10 ± 0.09 | 25.48 ± 0.04 | 39.25 ± 0.37 |
+| GeometryMMKG+D | 3 | 23.76 ± 0.07 | 216.7 ± 1.1 | 16.10 ± 0.09 | 25.48 ± 0.04 | 39.25 ± 0.37 |
 
 ### Spatial-VRD
 
@@ -94,13 +94,13 @@ Ghi chú:
 | CMR không kNN | 1† | 1.12 | 8147.8 | 0.22 | 0.84 | 2.36 |
 | NativE / SNAG / MoMoK (nguyên bản, 1 seed) | – | – | – | – | – | – |
 | Feature-TransE | 3 | 23.45 ± 0.05 | 1566.3 ± 26.1 | 15.04 ± 0.06 | 26.98 ± 0.09 | 39.78 ± 0.12 |
-| Feature-TransE+D | 3 | 24.35 ± 0.09 | 1344.0 ± 4.9 | 15.68 ± 0.07 | 28.04 ± 0.15 | 41.15 ± 0.14 |
+| Feature-TransE+D+Dstat | 3 | 24.35 ± 0.09 | 1344.0 ± 4.9 | 15.68 ± 0.07 | 28.04 ± 0.15 | 41.15 ± 0.14 |
 | Feature-TransE+Dstat | 3 | 24.55 ± 0.04 | 1433.3 ± 20.0 | 15.93 ± 0.10 | 28.27 ± 0.09 | 41.29 ± 0.06 |
 | GeometryMMKG w/o Depth | 3 | 26.46 ± 0.04 | 1346.5 ± 9.3 | 17.55 ± 0.07 | 30.53 ± 0.11 | 43.60 ± 0.03 |
-| GeometryMMKG (depth map) | 3 | 27.06 ± 0.15 | 1372.1 ± 25.8 | 18.23 ± 0.07 | 31.09 ± 0.40 | 43.96 ± 0.50 |
+| GeometryMMKG+D+Dstat | 3 | 27.06 ± 0.15 | 1372.1 ± 25.8 | 18.23 ± 0.07 | 31.09 ± 0.40 | 43.96 ± 0.50 |
 | GeometryMMKG+Dstat | 3 | 27.28 ± 0.02 | 1323.2 ± 23.5 | 18.18 ± 0.04 | 31.58 ± 0.10 | 44.77 ± 0.11 |
-| GeometryMMKG+Dstat+Box | 3 | 29.06 ± 0.13 | **1199.7 ± 5.6** | 19.66 ± 0.13 | 33.62 ± 0.20 | 46.91 ± 0.21 |
-| GeometryMMKG+Box+Grid9 | 3 | **29.66 ± 0.10** | 1200.9 ± 20.4 | **20.28 ± 0.05** | **34.21 ± 0.19** | **47.53 ± 0.22** |
+| GeometryMMKG+Box | 3 | 29.06 ± 0.13 | **1199.7 ± 5.6** | 19.66 ± 0.13 | 33.62 ± 0.20 | 46.91 ± 0.21 |
+| GeometryMMKG+Box+Dstat | 3 | **29.66 ± 0.10** | 1200.9 ± 20.4 | **20.28 ± 0.05** | **34.21 ± 0.19** | **47.53 ± 0.22** |
 
 Ghi chú:
 

@@ -92,7 +92,9 @@ def rank_paths(root, baseline, dataset, scenario):
                 ep = cell["formal_epochs"]
             else:
                 ep = cell["epochs"] if cell["epochs"] in (B, 2 * B) and not cell.get("reused") else B
-            tag = bt.config_tag(baseline, cell["lr"], cell["axis2"], ep, B)
+            # an AUTHOR_ONLY cell has no tune budget, so the runner always writes the epoch suffix
+            tag = bt.config_tag(baseline, cell["lr"], cell["axis2"], ep,
+                                None if (baseline, dataset) in bt.AUTHOR_ONLY else B)
             path = os.path.join(cdir, f"ranks_{baseline}_{dataset}_{scenario}_{tag}_seed{seed}.csv")
         if path and os.path.exists(path):
             found[seed] = path

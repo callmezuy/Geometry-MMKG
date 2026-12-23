@@ -176,6 +176,26 @@ def test_e5_seed42_uses_chosen_run_epochs():
         assert problems == [] and all(found[sd].endswith(f"-ep4000_seed{sd}.csv") for sd in (42, 43, 44))
 
 
+def test_e5_author_only_cell_keeps_epoch_suffix():
+    """A baseline_tune.AUTHOR_ONLY cell (SNAG Spatial-VRD-Trans) has no tune budget: the runner always writes the epoch
+    suffix, although cell.json says budget 8000 = epochs."""
+    ds, tag = "Spatial-VRD-Trans", "lr0.0001-m12-ep8000"
+    with tempfile.TemporaryDirectory() as root:
+        for sc in ("control", "dmean"):
+            e3dir = os.path.join(root, "snag-e3", ds, sc)
+            write_json(os.path.join(e3dir, "cell.json"),
+                       {"baseline": "snag", "dataset": ds, "scenario": sc, "config_tag": tag, "lr": 1e-4, "axis2": 12,
+                        "epochs": 8000, "formal_epochs": 8000, "budget": 8000, "reused": False, "tune_runs": [tag],
+                        "tuned": False})
+            for sd in (42, 43, 44):
+                rh, rt = ranks(1.0, seed=sd)
+                write_ranks(os.path.join(e3dir, f"ranks_snag_{ds}_{sc}_{tag}_seed{sd}.csv"), rh, rt)
+        found, _, problems = e5.rank_paths(root, "snag", ds, "control")
+        assert problems == [] and sorted(found) == [42, 43, 44], problems
+        out = e5.summarize(root, "snag", [ds], n_boot=N_BOOT)
+        assert out["datasets"][ds]["dmean - control"]["verdict"] == "equal"
+
+
 def test_e5_verdicts_equal_pair_stats():
     with tempfile.TemporaryDirectory() as root:
         seeds = (42, 43, 44)

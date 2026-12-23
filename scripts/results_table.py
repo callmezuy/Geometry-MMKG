@@ -21,6 +21,10 @@ import numpy as np
 REPO = "callmezuy/geometry-mmkg-results"
 TRANS = ("FB15k-237-IMG", "MKG-Y", "Spatial-VRD-Trans")
 IND = ("FB15K-237-ind", "Spatial-VRD")
+# On scene graphs the cells `depth` (Feature-TransE) and `fixed` (GeometryMMKG) also get the 9 depth statistics, so
+# their rows are labelled +D+Dstat there and +D on the knowledge graphs.
+MMKG_TRANS = ("FB15k-237-IMG", "MKG-Y")
+MMKG_IND = ("FB15K-237-ind",)
 SEEDS = {"FB15k-237-IMG": 3, "MKG-Y": 1, "Spatial-VRD-Trans": 3, "FB15K-237-ind": 3, "Spatial-VRD": 3}
 
 # (row label, folder pattern or None, datasets where the row exists by design)
@@ -34,33 +38,36 @@ ROWS_TRANS = [
     ("MoMoK+D(mean)", "momok-e3/{d}/dmean", TRANS),
     ("MKGformer", "mkgformer/{d}", ("FB15k-237-IMG", "MKG-Y", "Spatial-VRD-Trans")),
     ("Feature-TransE", "feature-transe-e3/{d}/no_depth", TRANS),
-    ("Feature-TransE+D", "feature-transe-e3/{d}/depth", TRANS),
+    ("Feature-TransE+D", "feature-transe-e3/{d}/depth", MMKG_TRANS),
+    ("Feature-TransE+D+Dstat", "feature-transe-e3/{d}/depth", ("Spatial-VRD-Trans",)),
     ("Feature-TransE+Dstat", "feature-transe-e3/{d}/depth_stats_only", ("Spatial-VRD-Trans",)),
     ("GeometryMMKG w/o Depth", "geometry-e3/{d}/no_depth", TRANS),
-    ("GeometryMMKG (depth map)", "geometry-e3/{d}/fixed", TRANS),
+    ("GeometryMMKG+D", "geometry-e3/{d}/fixed", MMKG_TRANS),
+    ("GeometryMMKG+D+Dstat", "geometry-e3/{d}/fixed", ("Spatial-VRD-Trans",)),
     ("GeometryMMKG+Dstat", "geometry-e3/{d}/depth_stats_only", ("Spatial-VRD-Trans",)),
-    ("GeometryMMKG+Dstat+Box", "geometry-e3/{d}/box", ("Spatial-VRD-Trans",)),
-    ("GeometryMMKG+Box+Grid9", "geometry-e3/{d}/box_grid9", ("Spatial-VRD-Trans",)),
+    ("GeometryMMKG+Box", "geometry-e3/{d}/box", ("Spatial-VRD-Trans",)),
+    ("GeometryMMKG+Box+Dstat", "geometry-e3/{d}/box_grid9", ("Spatial-VRD-Trans",)),
 ]
 ROWS_IND = [
     ("CMR + kNN (bản của bài báo)", "cmr/{d}/*/eval/knn", IND),
     ("CMR không kNN", "cmr/{d}/*/eval/noknn", IND),
     ("NativE / SNAG / MoMoK (nguyên bản, 1 seed)", None, IND),
     ("Feature-TransE", "feature-transe-e3/{d}/no_depth", IND),
-    ("Feature-TransE+D", "feature-transe-e3/{d}/depth", IND),
+    ("Feature-TransE+D", "feature-transe-e3/{d}/depth", MMKG_IND),
+    ("Feature-TransE+D+Dstat", "feature-transe-e3/{d}/depth", ("Spatial-VRD",)),
     ("Feature-TransE+Dstat", "feature-transe-e3/{d}/depth_stats_only", ("Spatial-VRD",)),
     ("GeometryMMKG w/o Depth", "geometry-e3/{d}/no_depth", IND),
-    ("GeometryMMKG (depth map)", "geometry-e3/{d}/fixed", IND),
+    ("GeometryMMKG+D", "geometry-e3/{d}/fixed", MMKG_IND),
+    ("GeometryMMKG+D+Dstat", "geometry-e3/{d}/fixed", ("Spatial-VRD",)),
     ("GeometryMMKG+Dstat", "geometry-e3/{d}/depth_stats_only", ("Spatial-VRD",)),
-    ("GeometryMMKG+Dstat+Box", "geometry-e3/{d}/box", ("Spatial-VRD",)),
-    ("GeometryMMKG+Box+Grid9", "geometry-e3/{d}/box_grid9", ("Spatial-VRD",)),
+    ("GeometryMMKG+Box", "geometry-e3/{d}/box", ("Spatial-VRD",)),
+    ("GeometryMMKG+Box+Dstat", "geometry-e3/{d}/box_grid9", ("Spatial-VRD",)),
 ]
 
 # why a cell has no number (filled by hand; checked against the HF listing on the date in the output)
 _FT = "chưa chạy (bể chung, ô 9: Feature-TransE MMKG)"
 NOTES = {
     ("MKGformer", "*"): "không chạy: bản giới hạn (19/12/2026) chỉ chạy FB15k-237-IMG, seed 42",
-    ("MKGformer", "FB15k-237-IMG"): "chưa chạy: notebook `notebooks/mkgformer.py` (21/12/2026) chờ chạy trên Molab; bản giới hạn, seed 42, config gốc",
     ("Feature-TransE", "FB15k-237-IMG"): _FT, ("Feature-TransE", "MKG-Y"): _FT, ("Feature-TransE", "FB15K-237-ind"): _FT,
     ("Feature-TransE+D", "FB15k-237-IMG"): _FT, ("Feature-TransE+D", "MKG-Y"): _FT,
     ("NativE / SNAG / MoMoK (nguyên bản, 1 seed)", "*"): "chưa chạy (P4.1b / P4.3: mô hình embedding ID trên thực thể chưa thấy)",
@@ -70,11 +77,13 @@ RUNNING = {}
 REMARKS = {
     ("SNAG", "Spatial-VRD-Trans"): "config gốc, không tune (luật ngân sách epoch không cho B; quyết 13/12/2026)",
     ("SNAG+D(mean)", "Spatial-VRD-Trans"): "config gốc, không tune; epoch tốt nhất trong 10% cuối của trần 8000 (chưa hội tụ)",
-    ("GeometryMMKG (depth map)", "Spatial-VRD-Trans"): "cận dưới: epoch tốt nhất 200 / 200",
+    ("GeometryMMKG+D+Dstat", "Spatial-VRD-Trans"): "cận dưới: epoch tốt nhất 200 / 200",
     ("GeometryMMKG+Dstat", "Spatial-VRD-Trans"): "cận dưới: epoch tốt nhất 200 / 200",
     ("CMR + kNN (bản của bài báo)", "*"): "bộ nhớ kNN chứa cả bộ ba test (như code gốc); 1 lần chạy, config gốc",
     ("CMR không kNN", "*"): "1 lần chạy, config gốc",
-    ("MKGformer", "FB15k-237-IMG"): "config gốc, 1 seed (bản giới hạn 19/12/2026), không tune",
+    ("MKGformer", "FB15k-237-IMG"): "config gốc, 1 seed (bản giới hạn 19/12/2026), không tune; tái lập được số của paper"
+                                    " (arXiv v5: H@1 25.6, H@3 36.7, H@10 50.4, MR 221); valid tăng tới epoch cuối"
+                                    " (12 / 12, ngân sách của tác giả)",
 }
 
 
@@ -141,7 +150,7 @@ def table(api, files, cache, datasets, rows, notes_out):
                     for _, p in sorted(got.items())]
             n = len(vals)
             mark = ""
-            if not pattern.startswith("cmr/") and n < SEEDS[d]:
+            if not pattern.startswith(("cmr/", "mkgformer/")) and n < SEEDS[d]:   # CMR, MKGformer: one run by design
                 mark = "*"
                 notes_out.append(f"- **{label}, {d}:** {n} / {SEEDS[d]} seed"
                                  + (f" ({RUNNING[(label, d)]})" if (label, d) in RUNNING else "") + ".")
@@ -184,8 +193,9 @@ def main(argv=None):
         " FB15k-237-IMG, Spatial-VRD-Trans, FB15K-237-ind, Spatial-VRD 3 seed (42, 43, 44); MKG-Y 1 seed (42).",
         "- **Đậm** = tốt nhất cột trong bộ dữ liệu đó (MR: thấp nhất). `*` = chưa đủ seed; `†` = xem ghi chú; `–` = chưa"
         " có hoặc không chạy (lý do trong ghi chú).",
-        "- +D(mean): ô ảnh nhận trung bình đặc trưng RGB và depth; +Dstat: thêm vector thống kê depth; Box: hình học"
-        " khung bao; Grid9: thống kê depth lưới 3×3 trong khung (RESEARCH_PLAN mục 3.2, E2b, E13).",
+        "- +D(mean): ô ảnh nhận trung bình đặc trưng RGB và depth. +D: thêm vector depth (DINOv2 trên bản đồ depth)."
+        " +Dstat: thêm 9 số độ sâu (lưới 3×3 trong khung bao). +Box: thêm 9 số hình học khung bao 2D, không có depth"
+        " trừ khi ghi +Dstat (RESEARCH_PLAN mục 3.2, E2).",
         "", "## Transductive", ""] + body + ["Ghi chú:", ""] + notes_t + ["", "## Inductive", ""] + body_i
         + ["Ghi chú:", ""] + notes_i) + "\n"
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

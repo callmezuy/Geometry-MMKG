@@ -568,3 +568,43 @@ duyệt.
 
 Lưu ý công cụ: `e15_summary.py` với thư mục gốc sai (không có thư mục con của bộ dữ liệu) in bảng rỗng và luật "incomplete",
 không báo lỗi. Lần đọc này dùng đúng thư mục gốc.
+
+## 15. Bản nháp chuỗi phân tích viết lại (23/12/2026, chờ người dùng duyệt)
+
+Theo 8.5: thêm mắt xích "vì sao" sau quan sát chính, xếp H3 → H1 / H2 → H4; mỗi câu lấy từ đúng nhánh luật đã đọc. Khi được
+duyệt, bản này thay "Chuỗi phân tích chính (sửa 29/11/2026)" ở RESEARCH_PLAN P6.0. Các mắt xích cũ giữ nguyên nội dung, chỉ
+đổi số thứ tự, trừ chỗ ghi "mới" hoặc "sửa". Mắt xích 2 và 5 có thể đổi theo kết quả E16 (C2 khi có phần chấm cặp, thiết kế
+`docs/superpowers/specs/2026-12-23-e16-c2-pair-scorer-design.md`).
+
+1. **Quan sát** (giữ): depth chỉ giúp khi các thực thể có chung một không gian nhìn (MMSG), không giúp MMKG (C2: GeometryMMKG
+   và 4 họ baseline, E3, E5; đứng được với DAV2, E11; và khi bỏ text, E12).
+2. **Vì sao không giúp MMKG** (mới, E14):
+   - **H3, khung cảnh chung là điều kiện cần.** Trên chính scene graph, bỏ khung cảnh chung (9 số tính trên từng box như một
+     ảnh riêng, `crop_stats`) thì depth không còn giúp: "bằng" `no_depth` trên cả hai bộ VRD, kém số tính trên bản đồ chung
+     +0,009 / +0,010. Thực thể MMKG mỗi cái một ảnh riêng, tức đúng điều kiện của `crop_stats`. Đây là lời giải thích chính.
+     Giới hạn: H3 được kiểm bằng cách bỏ khung cảnh chung trên MMSG; phía MMKG là suy ra, không thêm được khung cảnh chung cho
+     MMKG để kiểm chiều ngược lại.
+   - **H1, depth trùng thông tin với RGB và text:** đúng trên FB15k-237-IMG (vector depth có thông tin quan hệ nhưng không
+     thêm gì ngoài text + RGB; RGB đoán được depth, R² 0,60, so với RGB → text 0,20); MKG-Y chưa rõ (probe nhiễu).
+   - **H2, DINO sai miền:** không có bằng chứng: 17 số độ sâu tính thẳng từ bản đồ depth, không qua DINO, cũng không thêm gì
+     trên FB15k-237-IMG; MKG-Y chưa rõ.
+   - **Chuẩn hoá (ý 4 của thầy thứ hai):** depth đi vào mô hình dưới dạng tương đối trong từng ảnh; giải thích từ code, không
+     phải nguyên nhân (mục 4).
+3. **Thành phần nào trên MMSG** (giữ, thêm H3): độ sâu tương đối giữa hai vật trong cùng ảnh, không phải đặc trưng ảnh depth
+   (C3, 2 × 2, E3); cần thang chung của ảnh (E2b chưa nhất quán, H3 đúng trên cả hai bộ).
+4. **Có phải chỉ là hình học 2D** (giữ nội dung C4, E6, E10, E11; thêm một câu E15): depth thêm được chút ít ngoài box 2D,
+   chủ yếu ở việc nhận ra vật thuộc ảnh nào; khi cả hai cùng có phần chấm cặp phi tuyến, box hơn depth trên mọi thước đo.
+5. **Dạng hàm chấm điểm** (mới, E15): TransE cộng tuyến tính không có số hạng nào chấm độ hợp nhau của cặp đầu–đuôi. Thêm số
+   hạng đó (phi tuyến, theo quan hệ) thì MRR tăng mạnh với cả depth (+0,065 / +0,084) lẫn box (+0,091 / +0,107). Tách ra
+   (14.2, 14.8): một phần là quy tắc "không phải chính nó" (vật đã biết của truy vấn vượt đáp án trong ảnh ở khoảng 60 % truy
+   vấn với TransE tuyến tính); với depth, phần còn lại nằm ở ứng viên của ảnh khác và ở đoán quan hệ, không có ở việc chọn
+   đúng vật trong ảnh; box được lợi cả trong ảnh và nhiều hơn ở mọi thước đo. Kết luận: phần lợi thuộc về dạng hàm chấm điểm,
+   không riêng depth; mô hình chính giữ dạng tuyến tính để các so sánh depth / không depth trong bài cùng một bộ chấm điểm.
+   (E16 trả lời câu hỏi kéo theo: C2 có còn đúng khi bộ chấm điểm có số hạng cặp không.)
+6. **Giúp ở đâu, giúp thế nào** (giữ E9, E6, E10; sửa một câu): E9 đo trên mô hình tuyến tính; với phần chấm cặp, đoán quan hệ
+   tăng thật (+0,045 / +0,074) nhưng box tăng nhiều hơn, nên không thành bằng chứng riêng cho depth.
+7. **Đặt cạnh image và text** (giữ E7, thêm E12): depth đóng góp ít hơn text và RGB; Shapley trong ảnh trên Spatial-VRD:
+   text 32 %, RGB 44 %, depth 23 %.
+8. **Giới hạn** (sửa): depth đơn mắt; box gán tay là oracle (`box`, `box_grid9`, `box_mlp`); 1 seed trên MKG-Y / VG; H1, H2
+   chưa rõ trên MKG-Y; các thí nghiệm chính dùng họ chấm điểm TransE (E15 cho thấy dạng chấm điểm quan trọng; E16 kiểm C2 với
+   số hạng cặp); thông tin 3D ước lượng (intrinsics, trọng lực) dừng ở probe (E13).
