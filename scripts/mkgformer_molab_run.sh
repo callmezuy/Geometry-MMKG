@@ -190,7 +190,8 @@ if [ $MODE = smoke ]; then
 fi
 
 step upload
-$PY - <<PYEOF > $LOG/upload2.log 2>&1
+# HF_HUB_OFFLINE=0: the run is offline since the data step (exported above); the 23/12 run failed here without it
+HF_HUB_OFFLINE=0 $PY - <<PYEOF > $LOG/upload2.log 2>&1
 import os
 from huggingface_hub import HfApi
 api = HfApi(token=os.environ["HF_TOKEN"])
@@ -202,5 +203,5 @@ api.upload_file(path_or_fileobj="$OUT/model_best.ckpt", path_in_repo="$HF_RUN/mo
                 repo_type="dataset", commit_message="MKGformer $DS seed $SEED: phase 2 checkpoint (best valid Hits@10)")
 print("uploaded")
 PYEOF
-done_ upload $?
+rc=$?; done_ upload $rc; [ $rc -ne 0 ] && fail upload
 echo "ALLDONE $(date +%T)" >> $LOG/progress.txt
