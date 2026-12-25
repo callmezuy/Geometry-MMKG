@@ -2,6 +2,7 @@
 
 Ngày: 23/12/2026. Thuộc RESEARCH_PLAN P6.0, sau E15 (`docs/superpowers/specs/2026-12-19-e14-e15-why-depth-design.md` mục
 14). Trạng thái: **người dùng duyệt 23/12/2026** (ba câu ở mục 9 chốt theo đề xuất). Luật đọc ở mục 6 đặt trước khi chạy.
+**Đã chạy xong, đọc 25/12/2026 (mục 10): luật 3, "chưa nhất quán"; C2 giữ, ghi kèm kết quả này.**
 
 ## 1. Mục đích
 
@@ -109,3 +110,47 @@ Với lịch chạy thưa (mỗi tài khoản một phiên mỗi ngày), phươn
    `dpca_mlp` là vector depth mà C2 đang dùng. Nếu cần bớt thì bỏ `dstat_mlp` (E14: 17 số kém DINO(depth) trên probe).
 3. **FB15K-237-ind: không chạy.** Bộ này cùng loại với FB15k-237-IMG (MMKG) và E3 ở đó đã "bằng"; thêm khoảng 10 giờ mà không
    đổi luật.
+
+## 10. Kết quả (tune 24/12, E3 25/12/2026; `e3_summary`, bảng ở `experiment_results/e3_summary_mmkg/`)
+
+**Tune** (code `21e5182`, valid seed 42): cả sáu ô dừng đúng luật (không còn điểm biên, epoch tốt nhất không nằm ở 10 % cuối).
+Luật điểm biên mở rộng lưới rút gọn ở mọi ô: trên FB15k-237-IMG xuống lr 1e-4 rồi 3e-5, trên MKG-Y lên dropout 0,3 rồi 0,5.
+
+| Bộ | Ô | lr / dropout chọn | Valid MRR | Ghi chú |
+|---|---|---|---|---|
+| FB15k-237-IMG | `dstat_mlp` | 1e-4 / 0,1 | 0,3286 | `no_depth` 0,3302 (lr 1e-3) |
+| | `dpca_mlp` | 1e-4 / 0 | 0,3230 | ở lr 1e-3 cả ba ô chỉ 0,310–0,316 |
+| | `rand_mlp` | 1e-4 / 0,1 | 0,3275 | |
+| MKG-Y | `dstat_mlp` | 3e-4 / 0,3 | 0,3765 | `no_depth` 0,3770, `fixed` 0,3785 |
+| | `dpca_mlp` | 3e-4 / 0,3 | 0,3795 | dropout 0 chỉ 0,34 ở cả ba ô |
+| | `rand_mlp` | 3e-4 / 0,3 | 0,3767 | |
+
+**E3 (test):** seed 42 lặp lại lần tune ở cả sáu ô (valid MRR +0,0000, cùng epoch tốt nhất). MRR test: FB15k-237-IMG (3 seed)
+`dstat_mlp` 0,3246 ± 0,0014, `dpca_mlp` 0,3191 ± 0,0007, `rand_mlp` 0,3239 ± 0,0014 (`no_depth` 0,3250, `fixed` 0,3261);
+MKG-Y (1 seed) `dstat_mlp` 0,3955, `dpca_mlp` 0,3942, `rand_mlp` 0,3896 (`no_depth` 0,3980, `fixed` 0,3952).
+
+| Cặp | FB15k-237-IMG (3 seed) | MKG-Y (1 seed) |
+|---|---|---|
+| P1 `dstat_mlp` − `rand_mlp` | +0,0007 ± 0,0005, **bằng** | +0,0059 [+0,0008; +0,0111], **có** |
+| P2 `dpca_mlp` − `rand_mlp` | −0,0048 ± 0,0016, **có (âm)** | +0,0046 [−0,0010; +0,0104], **chưa rõ** |
+| Chỉ báo `rand_mlp` − `no_depth` | −0,0011, bằng | −0,0083, có (âm) |
+| Chỉ báo `dstat_mlp` − `no_depth` | −0,0004, bằng | −0,0024, bằng |
+| Chỉ báo `dpca_mlp` − `fixed` | −0,0071, có (âm) | −0,0010, bằng |
+
+|pair| ở epoch cuối của seed 42 (log): 0,17–0,19 trên FB15k-237-IMG, 0,18 / 0,20 / 0,24 (`dstat` / `dpca` / `rand`) trên MKG-Y:
+số hạng cặp được dùng ở mọi ô, lớn nhất với số ngẫu nhiên trên MKG-Y. PCA-17 giữ 0,588 / 0,521 phương sai.
+
+**Đọc theo mục 6: luật 3, "chưa nhất quán".** P1 "có" ở đúng một bộ (MKG-Y), P2 "chưa rõ" ở MKG-Y. C2 giữ, ghi kèm kết quả này.
+
+Cách hiểu (chỉ báo, không đổi phán quyết):
+- FB15k-237-IMG: với số hạng cặp phi tuyến, depth dạng số không hơn số ngẫu nhiên, vector depth nén PCA còn kém hơn số ngẫu nhiên
+  và kém cách đưa depth qua phần gộp (`fixed`).
+- MKG-Y: cái "có" của P1 không phải depth giúp thêm. Số ngẫu nhiên qua số hạng cặp làm mô hình kém đi rõ so với `no_depth`
+  (−0,0083), còn `dstat_mlp` chỉ ngang `no_depth` (−0,0024 "bằng"): depth thật "ít hại hơn" số ngẫu nhiên, không vượt
+  `no_depth`. Chỉ 1 seed, và trên valid ba ô gần như bằng nhau (0,3765 / 0,3795 / 0,3767), nên khoảng 0,006 trên test có thể
+  một phần là dao động của seed.
+- Không ô E16 nào vượt `no_depth` trên bộ nào.
+
+**Cách viết vào bài:** "Thêm số hạng cặp phi tuyến vào bộ chấm điểm, depth vẫn không đưa MMKG lên trên `no_depth` ở cả hai bộ;
+trên MKG-Y (1 seed), số độ sâu của cả ảnh hơn đối chứng số ngẫu nhiên vì số ngẫu nhiên làm mô hình kém đi, không phải vì depth
+thêm thông tin." C2 không thu hẹp thành "chỉ với bộ chấm tuyến tính"; mắt xích 2 của chuỗi phân tích giữ nguyên, kèm câu này.
